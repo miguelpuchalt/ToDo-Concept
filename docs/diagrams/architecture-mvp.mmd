@@ -1,46 +1,37 @@
 flowchart LR
-  client(["Client<br/>Web UI / API consumer"])
+  client(["Client"])
   gw["API Gateway<br/>Traefik"]
 
-  subgraph WRITE["command-api"]
-    cmd["Command handlers<br/>Todo Aggregate"]
+  subgraph WRITE["Write side"]
+    cmd["command-api<br/>Todo Aggregate"]
+    es[("Event Store<br/>PostgreSQL")]
   end
 
-  subgraph READ["query-api"]
-    qry["Query handlers"]
+  subgraph READ["Read side"]
+    qry["query-api"]
+    rm[("Read Models<br/>PostgreSQL")]
   end
 
-  subgraph ASYNC["worker"]
+  subgraph WORKERS["Workers"]
     pub["Event Publisher"]
-    ingress["Storage Events Ingress"]
-    upl["Upload Worker"]
     proj["Projector"]
-    swp["Expiry Sweeper"]
-    cln["Cleanup Worker"]
+    att["Attachment &<br/>Cleanup Workers"]
   end
 
-  es[("Event Store<br/>PostgreSQL")]
-  rm[("Read Models<br/>PostgreSQL")]
   nats{{"Message Broker<br/>NATS JetStream"}}
-  dlq{{"Dead Letter Queue"}}
   s3[("Object Storage<br/>S3 API")]
 
-  client -->|"Commands / Queries"| gw
-  gw -->|"POST · PATCH · DELETE"| cmd
-  gw -->|"GET"| qry
-  cmd -->|"append + expected version"| es
-  client ==>|"PUT bytes · Presigned URL"| s3
-  s3 -->|"object created · webhook"| ingress
-  ingress --> nats
-  es -->|"subscription"| pub
-  pub -->|"CloudEvents"| nats
-  nats --> upl
-  upl -->|"ConfirmAttachmentUpload"| es
+  client --> gw
+  gw --> cmd
+  gw --> qry
+  cmd --> es
+  client ==> s3
+  s3 --> att
+  att --> es
+  es --> pub
+  pub --> nats
   nats --> proj
   proj --> rm
   qry --> rm
-  swp -->|"ExpireAttachmentUpload"| es
-  swp -.->|"HEAD · reconcile"| s3
-  nats --> cln
-  cln -->|"delete prefix"| s3
-  nats -.->|"max deliveries"| dlq
+  nats --> att
+  att -.-> s3

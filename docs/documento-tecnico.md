@@ -58,9 +58,6 @@ Es provisional; las fases 1 y 2 pueden ajustarlo.
 | `DeleteAttachment` | | `AttachmentUploaded` |
 | | | `AttachmentUploadFailed` |
 | | | `AttachmentDeleted` |
-
-Queda pendiente cómo se confirma que una subida terminó: por una notificación del almacenamiento o porque el cliente lo indica. Se decide en las fases 1 y 2.
-
 ### 1.5 Máquinas de estado
 
 **ToDo**
@@ -110,51 +107,42 @@ Hay un solo código y una sola imagen, que se despliega en tres roles (ADR-010).
 <!-- diagram:architecture-mvp:start -->
 ```mermaid
 flowchart LR
-  client(["Client<br/>Web UI / API consumer"])
+  client(["Client"])
   gw["API Gateway<br/>Traefik"]
 
-  subgraph WRITE["command-api"]
-    cmd["Command handlers<br/>Todo Aggregate"]
+  subgraph WRITE["Write side"]
+    cmd["command-api<br/>Todo Aggregate"]
+    es[("Event Store<br/>PostgreSQL")]
   end
 
-  subgraph READ["query-api"]
-    qry["Query handlers"]
+  subgraph READ["Read side"]
+    qry["query-api"]
+    rm[("Read Models<br/>PostgreSQL")]
   end
 
-  subgraph ASYNC["worker"]
+  subgraph WORKERS["Workers"]
     pub["Event Publisher"]
-    ingress["Storage Events Ingress"]
-    upl["Upload Worker"]
     proj["Projector"]
-    swp["Expiry Sweeper"]
-    cln["Cleanup Worker"]
+    att["Attachment &<br/>Cleanup Workers"]
   end
 
-  es[("Event Store<br/>PostgreSQL")]
-  rm[("Read Models<br/>PostgreSQL")]
   nats{{"Message Broker<br/>NATS JetStream"}}
-  dlq{{"Dead Letter Queue"}}
   s3[("Object Storage<br/>S3 API")]
 
-  client -->|"Commands / Queries"| gw
-  gw -->|"POST · PATCH · DELETE"| cmd
-  gw -->|"GET"| qry
-  cmd -->|"append + expected version"| es
-  client ==>|"PUT bytes · Presigned URL"| s3
-  s3 -->|"object created · webhook"| ingress
-  ingress --> nats
-  es -->|"subscription"| pub
-  pub -->|"CloudEvents"| nats
-  nats --> upl
-  upl -->|"ConfirmAttachmentUpload"| es
+  client --> gw
+  gw --> cmd
+  gw --> qry
+  cmd --> es
+  client ==> s3
+  s3 --> att
+  att --> es
+  es --> pub
+  pub --> nats
   nats --> proj
   proj --> rm
   qry --> rm
-  swp -->|"ExpireAttachmentUpload"| es
-  swp -.->|"HEAD · reconcile"| s3
-  nats --> cln
-  cln -->|"delete prefix"| s3
-  nats -.->|"max deliveries"| dlq
+  nats --> att
+  att -.-> s3
 ```
 <!-- diagram:architecture-mvp:end -->
 
@@ -167,34 +155,24 @@ flowchart LR
 sequenceDiagram
   autonumber
   participant C as Client
-  participant G as Gateway
   participant CMD as command-api
   participant ES as Event Store
   participant S3 as Object Storage
-  participant W as worker
-  participant N as NATS JetStream
+  participant W as Workers
+  participant N as NATS
   participant RM as Read Models
   participant Q as query-api
 
-  C->>G: POST /todos/{id}/attachments (fileName, contentType, size)
-  G->>CMD: RequestAttachmentUpload
-  CMD->>ES: append AttachmentUploadRequested (expected version)
-  CMD-->>C: 202 {attachmentId, PENDING, upload.url, expiresAt}
-  Note over C,Q: The API is already free: nothing waits for the bytes
-  C->>S3: PUT bytes (Presigned URL, signed size)
-  S3->>W: object created (webhook to Storage Events Ingress)
-  W->>N: persist storage event, then ack the webhook
-  N->>W: Upload Worker consumes
-  W->>ES: ConfirmAttachmentUpload → AttachmentUploaded
-  ES->>W: Event Publisher (subscription)
-  W->>N: attachment.uploaded.v1 (CloudEvent)
-  N->>W: Projector consumes
-  W->>RM: attachment = AVAILABLE (+ checkpoint, same transaction)
-  loop polling with Retry-After / If-None-Match
-    C->>Q: GET /todos/{id}/attachments/{attachmentId}
-    Q->>RM: read
-  end
-  Q-->>C: 200 AVAILABLE + short-lived download URL
+  C->>CMD: POST /todos/{id}/attachments
+  CMD->>ES: append AttachmentUploadRequested
+  CMD-->>C: 202 Accepted + Presigned URL (PENDING)
+  Note over C,Q: The API is free again: nothing waits for the bytes
+  C->>S3: PUT bytes directly
+  S3->>W: object created
+  W->>ES: AttachmentUploaded
+  ES->>N: publish attachment.uploaded.v1
+  N->>RM: Projector: status = AVAILABLE
+  C->>Q: GET (polling, Retry-After / ETag) → 200 AVAILABLE
 ```
 <!-- diagram:upload-flow:end -->
 
@@ -261,64 +239,56 @@ La arquitectura evoluciona **por disparadores**, no por calendario. Casi todo se
 <!-- diagram:architecture-evolution:start -->
 ```mermaid
 flowchart LR
-  client(["Client<br/>Web UI / API consumer"])
+  client(["Client"])
   ext(["External systems"])
-  idp["Identity Provider<br/>Keycloak · OIDC"]
+  idp["Identity Provider<br/>Keycloak"]:::new
   gw["API Gateway<br/>Traefik · JWT"]
 
-  subgraph WRITE["command-api"]
-    cmd["Command handlers<br/>Todo Aggregate"]
+  subgraph WRITE["Write side"]
+    cmd["command-api<br/>Todo Aggregate"]
+    es[("Event Store<br/>PostgreSQL")]
   end
 
-  subgraph READ["query-api"]
-    qry["Query handlers"]
-    sse["SSE endpoint"]:::new
+  subgraph READ["Read side"]
+    qry["query-api<br/>+ SSE"]
+    rm[("Read Models<br/>PostgreSQL")]
+    search[("Search<br/>OpenSearch · pgvector")]:::new
   end
 
-  subgraph ASYNC["workers · scaled by KEDA"]
+  subgraph WORKERS["Workers · autoscaled by KEDA"]
     pub["Event Publisher"]
-    ingress["Storage Events Ingress"]
-    upl["Upload Worker"]
     proj["Projectors"]
-    swp["Expiry Sweeper"]
-    cln["Cleanup Worker"]
-    scan["Antivirus Scanner<br/>ClamAV"]:::new
+    att["Attachment &<br/>Cleanup Workers"]
+    scan["Antivirus Scanner"]:::new
     ai["AI Enrichment<br/>OCR + LLM"]:::new
     hook["Webhook Dispatcher"]:::new
   end
 
-  es[("Event Store<br/>PostgreSQL")]
-  rm[("Read Models<br/>PostgreSQL")]
-  search[("Search<br/>OpenSearch / pgvector")]:::new
   nats{{"Message Broker<br/>NATS JetStream"}}
-  dlq{{"Dead Letter Queue"}}
   s3[("Object Storage<br/>S3 API · multipart")]
 
-  client -->|"OIDC login"| idp
-  client -->|"Commands / Queries + JWT"| gw
-  gw -->|"POST · PATCH · DELETE"| cmd
-  gw -->|"GET"| qry
-  gw -->|"text/event-stream"| sse
+  client -.-> idp
+  client --> gw
+  gw --> cmd
+  gw --> qry
   cmd --> es
-  client ==>|"PUT parts · Presigned URLs"| s3
-  s3 -->|"object created"| ingress
-  ingress --> nats
-  es --> pub --> nats
-  nats --> upl --> es
-  nats --> scan
-  scan -->|"scan result"| es
-  nats --> ai
-  ai -->|"attachment.enriched.v1"| nats
+  client ==> s3
+  s3 --> att
+  att --> es
+  es --> pub
+  pub --> nats
   nats --> proj
   proj --> rm
   proj --> search
   qry --> rm
   qry --> search
-  nats --> sse
-  nats --> hook --> ext
-  swp --> es
-  nats --> cln --> s3
-  nats -.-> dlq
+  nats --> scan
+  scan --> es
+  nats --> ai
+  ai --> nats
+  nats --> hook
+  hook --> ext
+  att -.-> s3
 
   classDef new stroke-dasharray: 5 3,stroke-width:2px
 ```

@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ToDo Concept: CQRS + EDA, API-first</title>
+<!-- SOURCE FILE. Edit this file, then run: node tools/build-presentation.mjs -->
+<style>
+:root{
+  --bg:#f6f7fb; --card:#ffffff; --ink:#0f172a; --muted:#5b6478; --line:#e3e7ef;
+  --accent:#2357e8; --accent-soft:#e8eefe; --teal:#0f8b7d; --teal-soft:#e3f5f2;
+  --amber:#b86e00; --amber-soft:#fdf2df; --red:#c2410c; --red-soft:#fdeee6;
+  --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#dde2ec;font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;color:var(--ink);overflow:hidden}
+#viewport{position:fixed;inset:0}
+#deck{position:absolute;width:1280px;height:720px;transform-origin:0 0;background:var(--bg);box-shadow:0 10px 40px rgba(15,23,42,.18);overflow:hidden}
+.slide{position:absolute;inset:0;padding:44px 56px 52px;display:none;flex-direction:column}
+.slide.active{display:flex}
+.kicker{font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:6px}
+h1{font-size:46px;margin:0 0 10px;line-height:1.1}
+h2{font-size:34px;margin:0 0 6px;line-height:1.15}
+.lead{font-size:19px;color:var(--muted);margin:0 0 22px;max-width:1050px}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}.g5{grid-template-columns:repeat(5,1fr)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.card h3{margin:0 0 8px;font-size:18px}
+.card p,.card li{font-size:15.5px;line-height:1.45;color:#283247;margin:0}
+.card ul{margin:0;padding-left:18px}.card li{margin:3px 0}
+.chosen{border:2px solid var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);margin-left:6px;vertical-align:middle}
+.badge.teal{background:var(--teal-soft);color:var(--teal)}.badge.amber{background:var(--amber-soft);color:var(--amber)}.badge.red{background:var(--red-soft);color:var(--red)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font-size:14.5px;padding:7px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+[data-panel]{cursor:pointer;transition:transform .12s, box-shadow .12s, border-color .12s}
+[data-panel]:hover{border-color:var(--accent);box-shadow:0 4px 14px rgba(35,87,232,.15);transform:translateY(-1px)}
+.clickhint{font-size:13px;color:var(--muted)}
+.clickhint b{color:var(--accent)}
+code,.mono{font-family:var(--mono);font-size:.92em}
+table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.t th,.t td{text-align:left;padding:9px 12px;font-size:15px;border-bottom:1px solid var(--line);vertical-align:top}
+.t th{background:#eef1f7;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.t tr:last-child td{border-bottom:none}
+.t tr[data-panel]:hover td{background:var(--accent-soft)}
+.method{display:inline-block;min-width:62px;font-family:var(--mono);font-size:12.5px;font-weight:700;padding:2px 6px;border-radius:6px;text-align:center;margin-right:8px}
+.m-get{background:var(--teal-soft);color:var(--teal)}.m-post{background:var(--accent-soft);color:var(--accent)}.m-patch{background:var(--amber-soft);color:var(--amber)}.m-del{background:var(--red-soft);color:var(--red)}
+.ep{display:flex;align-items:center;padding:7px 10px;border-radius:8px;font-size:15px;border:1px solid transparent}
+.ep .name{margin-left:auto;color:var(--muted);font-size:13.5px}
+.diagram{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.diagram svg{width:100%!important;height:100%!important;max-width:100%!important}
+.diagram .node.clickable{cursor:pointer}
+.diagram .node.clickable:hover rect,.diagram .node.clickable:hover path,.diagram .node.clickable:hover polygon,.diagram .node.clickable:hover circle{stroke:var(--accent)!important;stroke-width:2.5px!important}
+.diagram .cluster.clickable{cursor:pointer}
+.diagram.anim .node,.diagram.anim .edgePath,.diagram.anim .flowchart-link,.diagram.anim .edgeLabel{transition:opacity .35s}
+.diagram.anim.stepping .node:not(.hl),.diagram.anim.stepping path.flowchart-link:not(.hl),.diagram.anim.stepping .edgeLabel{opacity:.18}
+.diagram .node.hl rect,.diagram .node.hl path,.diagram .node.hl polygon,.diagram .node.hl circle{stroke:var(--accent)!important;stroke-width:3px!important;fill:#e8eefe!important}
+.diagram path.flowchart-link.hl{stroke:var(--accent)!important;stroke-width:3.5px!important;stroke-dasharray:10 7;animation:flow .9s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-34}}
+.view-evo{display:none}.slide.evo .view-evo{display:flex}.slide.evo .view-mvp{display:none}
+.toggle{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.toggle button{border:0;background:none;padding:7px 14px;font-size:14px;cursor:pointer;color:var(--muted);font-family:inherit}
+.toggle button.on{background:var(--accent);color:#fff}
+.row{display:flex;align-items:center;gap:14px}
+.spacer{flex:1}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+.steps li{flex:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.35;display:flex;gap:10px;opacity:.55}
+.steps li.done{opacity:.9}.steps li.now{opacity:1;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.steps .n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px}
+.state{display:inline-flex;align-items:center;justify-content:center;padding:9px 16px;border-radius:12px;font-weight:700;font-family:var(--mono);font-size:15px;border:2px solid var(--line);background:var(--card)}
+.s-open{border-color:var(--teal);color:var(--teal)}.s-done{border-color:var(--accent);color:var(--accent)}.s-pend{border-color:var(--amber);color:var(--amber)}.s-fail{border-color:var(--red);color:var(--red)}
+.arrow{color:var(--muted);font-size:14px;text-align:center;padding:0 6px}
+.big-quote{font-size:22px;font-weight:600;color:var(--accent);margin:6px 0 0}
+.footer-note{position:absolute;left:56px;bottom:20px;font-size:13px;color:var(--muted)}
+.title-slide{justify-content:center}
+.title-slide h1{font-size:60px}
+.pill-num{display:inline-flex;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;align-items:center;justify-content:center;margin-right:10px;font-size:15px}
+/* panel */
+#scrim{position:fixed;inset:0;background:rgba(15,23,42,.28);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
+#scrim.on{opacity:1;pointer-events:auto}
+#panel{position:fixed;top:0;right:0;height:100%;width:min(600px,48vw);background:#fff;z-index:21;transform:translateX(102%);transition:transform .22s ease;box-shadow:-12px 0 40px rgba(15,23,42,.2);display:flex;flex-direction:column}
+#panel.on{transform:none}
+#panel header{padding:22px 26px 14px;border-bottom:1px solid var(--line)}
+#panel .pk{font-size:12.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:700}
+#panel h3{font-size:25px;margin:4px 0 0}
+#panel .body{padding:8px 26px 26px;overflow:auto;flex:1}
+#panel section h4{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:18px 0 6px}
+#panel section p,#panel section li{font-size:16px;line-height:1.5;margin:0 0 6px}
+#panel section ul{padding-left:20px;margin:0}
+#panel pre{background:#0f172a;color:#e2e8f0;padding:12px 14px;border-radius:10px;font-size:13px;line-height:1.45;overflow:auto;font-family:var(--mono)}
+#panel .adr{display:inline-block;margin-top:16px;font-size:13px;background:var(--accent-soft);color:var(--accent);padding:4px 10px;border-radius:999px;font-weight:700}
+#panel .close{position:absolute;top:16px;right:18px;border:0;background:#eef1f7;border-radius:8px;width:34px;height:34px;font-size:18px;cursor:pointer}
+#panel .diagram{height:520px;margin-top:10px}
+#panel table.t td,#panel table.t th{font-size:14px}
+/* notes + bar */
+#notes{position:fixed;left:0;right:0;bottom:0;max-height:42vh;overflow:auto;background:rgba(15,23,42,.95);color:#f1f5f9;padding:16px 28px 22px;z-index:15;display:none;font-size:17px;line-height:1.5}
+#notes.on{display:block}
+#notes .nt{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#93c5fd;margin-bottom:6px}
+#notes p{margin:0 0 4px}
+#bar{position:fixed;left:0;right:0;bottom:0;height:4px;background:rgba(15,23,42,.08);z-index:10}
+#bar div{height:100%;background:var(--accent);transition:width .25s}
+#count{position:fixed;right:14px;bottom:10px;font-size:12px;color:#64748b;z-index:10;font-variant-numeric:tabular-nums}
+#help{position:fixed;left:14px;bottom:10px;font-size:12px;color:#64748b;z-index:10}
+.notes{display:none}
+.q-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.q-grid .card{padding:10px 12px}
+.q-grid h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 6px}
+.q{font-size:13.5px;padding:6px 9px;border-radius:8px;border:1px solid var(--line);margin-bottom:6px;background:#fbfcfe;line-height:1.3}
+</style>
+</head>
+<body>
+<div id="viewport"><div id="deck">
+
+<!-- 1 -->
+<section class="slide title-slide" data-title="Title" data-time="0:45">
+  <div class="kicker">Software Architecture Case Study</div>
+  <h1>ToDo Concept</h1>
+  <p class="lead" style="font-size:24px">A CQRS + Event-Driven ToDo system with non-blocking file attachments, designed API-first.</p>
+  <div class="grid g3" style="margin-top:20px">
+    <div class="card"><h3><span class="pill-num">1</span>Uploads never block</h3><p>The API never touches the bytes. Users and the system keep working.</p></div>
+    <div class="card"><h3><span class="pill-num">2</span>Every file is accounted for</h3><p>The system knows if a file arrived, where it is stored and which ToDo owns it.</p></div>
+    <div class="card"><h3><span class="pill-num">3</span>Grows by adding consumers</h3><p>New capabilities subscribe to Events. The core stays untouched.</p></div>
+  </div>
+  <div class="footer-note">30 min presentation · 15 min Q&amp;A · Press <b>S</b> for notes, <b>P</b> for presenter view</div>
+  <aside class="notes">
+    <p>Hi everyone, and thanks for having me.</p>
+    <p>Today I'll walk you through my design for a ToDo system. It's built on CQRS and event-driven architecture, and it's API-first.</p>
+    <p>Honestly, the ToDos are the easy part. The interesting part is the files.</p>
+    <p>So I'll organise the talk around three promises.</p>
+    <p>One: an upload never blocks anything.</p>
+    <p>Two: the system always knows if a file arrived, where it is, and which ToDo it belongs to.</p>
+    <p>Three: the design grows by adding consumers, not by rewriting the core.</p>
+    <p>About 30 minutes, then 15 for questions. Feel free to stop me anytime.</p>
+  </aside>
+</section>
+
+<!-- 2 -->
+<section class="slide" data-title="Requirements & assumptions" data-time="2:00">
+  <div class="kicker">The problem</div>
+  <h2>Five requirements, made precise</h2>
+  <p class="lead">I kept the five given requirements, added what a real system needs, and wrote down every assumption.</p>
+  <div class="grid g3" style="flex:1">
+    <div class="card">
+      <h3>Given <span class="badge">R1–R5</span></h3>
+      <ul>
+        <li>Create, retrieve and delete ToDos</li>
+        <li>Attach files of any type</li>
+        <li>API-first</li>
+        <li>Uploads never block users or the system</li>
+        <li>Know if a file arrived, where it is, and which ToDo owns it</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Added <span class="badge teal">RA1–RA7</span></h3>
+      <div class="chips">
+        <span class="chip" data-panel="RA1">Visible eventual consistency</span>
+        <span class="chip" data-panel="RA2">Idempotency</span>
+        <span class="chip" data-panel="RA3">Orphan uploads expire</span>
+        <span class="chip" data-panel="RA4">Async cascade delete</span>
+        <span class="chip" data-panel="RA5">Private storage</span>
+        <span class="chip" data-panel="RA6">End-to-end tracing</span>
+        <span class="chip" data-panel="RA7">Complete / reopen lifecycle</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Assumed <span class="badge amber">S1–S5</span></h3>
+      <div class="chips">
+        <span class="chip" data-panel="S1">100 MB per file (MVP)</span>
+        <span class="chip" data-panel="S2">Ordering only per ToDo</span>
+        <span class="chip" data-panel="S3">Modest volume</span>
+        <span class="chip" data-panel="S4">Internal tool, no auth (MVP)</span>
+        <span class="chip" data-panel="S5">No right-to-erasure (MVP)</span>
+      </div>
+    </div>
+  </div>
+  <p class="clickhint" style="margin-top:12px">Click any chip for the <b>why</b> and the trade-off.</p>
+  <aside class="notes">
+    <p>Let's start with the problem.</p>
+    <p>The brief gives five requirements. Create, retrieve, delete. Attach any file. API-first. Uploads must not block. And the system must know where each file is.</p>
+    <p>I added seven requirements that a real system needs anyway.</p>
+    <p>The big ones: eventual consistency must be visible to the client. Everything must be idempotent. And uploads that never finish must expire.</p>
+    <p>I also added a small lifecycle: complete and reopen. Completing freezes the ToDo. That gives the write side real business rules.</p>
+    <p>And I wrote down my assumptions. The important one: this is an internal tool, so no authentication in the MVP. I'll come back to what that costs.</p>
+  </aside>
+</section>
+
+<!-- 3 -->
+<section class="slide" data-title="Domain" data-time="2:30">
+  <div class="kicker">Domain model</div>
+  <h2>Intent goes in, facts come out</h2>
+  <p class="lead">Commands express intent. Events record facts. Queries only read.</p>
+  <div class="grid" style="grid-template-columns:1.15fr 1fr;flex:1">
+    <table class="t">
+      <tr><th>Commands</th><th>Events</th><th>Queries</th></tr>
+      <tr><td class="mono">CreateTodo</td><td class="mono">TodoCreated</td><td class="mono">GetTodo</td></tr>
+      <tr><td class="mono">UpdateTodoDetails</td><td class="mono">TodoDetailsUpdated</td><td class="mono">ListTodos</td></tr>
+      <tr><td class="mono">CompleteTodo / ReopenTodo</td><td class="mono">TodoCompleted / Reopened</td><td class="mono">GetAttachment</td></tr>
+      <tr><td class="mono">DeleteTodo</td><td class="mono">TodoDeleted</td><td></td></tr>
+      <tr><td class="mono">RequestAttachmentUpload</td><td class="mono">AttachmentUploadRequested</td><td></td></tr>
+      <tr><td class="mono" style="color:var(--muted)">ConfirmAttachmentUpload*</td><td class="mono">AttachmentUploaded</td><td></td></tr>
+      <tr><td class="mono" style="color:var(--muted)">ExpireAttachmentUpload*</td><td class="mono">AttachmentUploadFailed</td><td></td></tr>
+      <tr><td class="mono">DeleteAttachment</td><td class="mono">AttachmentDeleted</td><td style="font-size:12.5px;color:var(--muted)">* internal Commands</td></tr>
+    </table>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <h3>ToDo lifecycle</h3>
+        <div class="row" style="justify-content:center;margin:10px 0">
+          <span class="state s-open" data-panel="freeze">OPEN</span>
+          <span class="arrow">CompleteTodo →<br>← ReopenTodo</span>
+          <span class="state s-done" data-panel="freeze">COMPLETED</span>
+        </div>
+        <p style="text-align:center;font-size:14px;color:var(--muted)">COMPLETED is <b>frozen</b>: no edits, no attachment changes. Delete is always allowed.</p>
+      </div>
+      <div class="card">
+        <h3>Attachment lifecycle (MVP)</h3>
+        <div class="row" style="justify-content:center;margin:10px 0">
+          <span class="state s-pend" data-panel="inflight">PENDING</span>
+          <span class="arrow">file received →</span>
+          <span class="state s-open" data-panel="att-states">AVAILABLE</span>
+        </div>
+        <div class="row" style="justify-content:center">
+          <span class="arrow">↘ expired / rejected</span>
+          <span class="state s-fail" data-panel="att-states">FAILED</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">
+    <p>Here's the vocabulary of the system.</p>
+    <p>On the left, Commands. They're requests, written in the imperative. They can be rejected.</p>
+    <p>In the middle, Events. They're facts, in the past tense. They can't be rejected, they already happened.</p>
+    <p>Notice the two internal Commands. They don't come from users. They come from workers, when a file arrives or an upload expires.</p>
+    <p>On the right, two small state machines.</p>
+    <p>A ToDo is OPEN or COMPLETED. COMPLETED means frozen. But one detail: an upload that was already accepted still finishes. Freezing blocks new Commands, it doesn't cancel work in flight.</p>
+    <p>An attachment is PENDING, then AVAILABLE, or FAILED with a reason.</p>
+    <p>I kept it minimal on purpose. Virus scanning would add states later, and the contract is ready for that.</p>
+  </aside>
+</section>
+
+<!-- 4 -->
+<section class="slide" data-title="API-first contract" data-time="2:30">
+  <div class="kicker">API-first</div>
+  <h2>The contract came first, and it hides the infrastructure</h2>
+  <p class="lead"><code>api/openapi.yaml</code> (REST) and <code>api/asyncapi.yaml</code> (Events) were written and linted before any technology choice.</p>
+  <div class="grid" style="grid-template-columns:1.25fr 1fr;flex:1">
+    <div class="card" style="display:flex;flex-direction:column;gap:2px">
+      <div class="ep"><span class="method m-post">POST</span>/todos<span class="name">CreateTodo</span></div>
+      <div class="ep"><span class="method m-get">GET</span>/todos<span class="name">ListTodos</span></div>
+      <div class="ep"><span class="method m-get">GET</span>/todos/{id}<span class="name">GetTodo</span></div>
+      <div class="ep"><span class="method m-patch">PATCH</span>/todos/{id}<span class="name">UpdateTodoDetails</span></div>
+      <div class="ep"><span class="method m-post">POST</span>/todos/{id}/complete · /reopen<span class="name">Complete / Reopen</span></div>
+      <div class="ep"><span class="method m-del">DELETE</span>/todos/{id}<span class="name">DeleteTodo</span></div>
+      <div class="ep" data-panel="ep-attach" style="border-color:var(--accent);background:var(--accent-soft)"><span class="method m-post">POST</span>/todos/{id}/attachments<span class="name">RequestAttachmentUpload ▸</span></div>
+      <div class="ep"><span class="method m-get">GET</span>/todos/{id}/attachments/{aid}<span class="name">GetAttachment</span></div>
+      <div class="ep"><span class="method m-del">DELETE</span>/todos/{id}/attachments/{aid}<span class="name">DeleteAttachment</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="card" data-panel="cmd-202"><h3>Every Command → <code>202</code> + <code>version</code></h3><p>Accepted now, visible on the read side shortly.</p></div>
+      <div class="card" data-panel="idem"><h3><code>Idempotency-Key</code> · <code>If-Match</code></h3><p>Safe retries and optimistic concurrency.</p></div>
+      <div class="card" data-panel="enums"><h3>Extensible enums</h3><p>New states never break old clients.</p></div>
+      <div class="card" data-panel="envelope"><h3>CloudEvents envelope</h3><p>Standard, versioned in <code>type</code>: <code>todo.created.v1</code>.</p></div>
+      <div class="card" data-panel="noleak"><h3>No vendor leakage</h3><p>No <code>bucket</code>, no <code>key</code>. Just an opaque <code>url</code>.</p></div>
+    </div>
+  </div>
+  <aside class="notes">
+    <p>API-first, for me, means the contract is the first real artifact. Before any technology.</p>
+    <p>So I wrote an OpenAPI file for REST and an AsyncAPI file for the Events. Both are linted.</p>
+    <p>A few conventions worth calling out.</p>
+    <p>Every Command returns 202 Accepted, with the new version number. The client knows the change is accepted, and can tell when the read side has caught up.</p>
+    <p>Retries are safe, thanks to an Idempotency-Key header.</p>
+    <p>Status enums are declared extensible. So when we add a scanning state later, old clients don't break.</p>
+    <p>And the contract never leaks infrastructure. No bucket names, no storage keys. Just an opaque URL.</p>
+    <p>Let me open the attachment endpoint, because that's the heart of the design. [click]</p>
+  </aside>
+</section>
+
+<!-- 5 -->
+<section class="slide" data-title="Control plane vs data plane" data-time="2:30">
+  <div class="kicker">The key decision</div>
+  <h2>The API never touches the bytes</h2>
+  <p class="lead">Control plane (intent, metadata) stays in our services. Data plane (bytes, bandwidth) goes straight to object storage.</p>
+  <div class="grid g3" style="flex:1">
+    <div class="card chosen" data-panel="opt-presigned">
+      <h3>Presigned URL <span class="badge">chosen</span></h3>
+      <ul>
+        <li>Client asks for a short-lived URL</li>
+        <li>Uploads directly to storage</li>
+        <li>Non-blocking <b>by design</b></li>
+        <li>Scales with storage, not with us</li>
+      </ul>
+    </div>
+    <div class="card" data-panel="opt-proxy">
+      <h3>Upload through the API <span class="badge red">rejected</span></h3>
+      <ul>
+        <li>One simple request</li>
+        <li>But bytes flow through our pods</li>
+        <li>Memory, bandwidth, timeouts</li>
+        <li>API scaling tied to file size</li>
+      </ul>
+    </div>
+    <div class="card" data-panel="opt-tus">
+      <h3>Resumable (tus) <span class="badge amber">later</span></h3>
+      <ul>
+        <li>Great for huge files, bad networks</li>
+        <li>Extra server + client library</li>
+        <li>Overkill for 100 MB</li>
+        <li>Evolution: S3 multipart, opt-in</li>
+      </ul>
+    </div>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <span class="chip" data-panel="signed-size">How is the 100 MB limit enforced?</span>
+    <span class="chip" data-panel="bearer">Isn't a presigned URL a security risk?</span>
+  </div>
+  <aside class="notes">
+    <p>This is the most important decision in the whole design.</p>
+    <p>How do the bytes get from the user to storage?</p>
+    <p>Option two is the obvious one: upload through the API. Simple for the client. But now every byte flows through our services. Ten users uploading 100 megabytes each, and our API is busy moving bytes instead of answering requests.</p>
+    <p>So I split it. The control plane, meaning intent and metadata, stays in our API. The data plane, the bytes, goes straight to object storage, with a presigned URL.</p>
+    <p>The API answers in milliseconds, no matter how many uploads are running. Non-blocking by design, not by tuning.</p>
+    <p>The cost: the client does two steps, and we need another way to learn that the upload finished. That's the next slides.</p>
+  </aside>
+</section>
+
+<!-- 6 -->
+<section class="slide arch" data-title="Architecture" data-time="3:30">
+  <div class="row" style="margin-bottom:6px">
+    <div>
+      <div class="kicker">Architecture</div>
+      <h2 style="margin:0">Two independent sides, joined by Events</h2>
+    </div>
+    <div class="spacer"></div>
+    <div class="toggle"><button class="on" data-view="mvp">MVP</button><button data-view="evo">Evolution</button></div>
+  </div>
+  <p class="clickhint" style="margin:4px 0 10px">One codebase, three roles: <code>command-api</code>, <code>query-api</code>, <code>workers</code>. Thick arrow = file bytes, dotted = cleanup. <b>Click any box</b> for technology, alternatives, how it works and failure modes.</p>
+  <div class="diagram view-mvp" data-diagram="architecture-mvp" style="flex:1"></div>
+  <div class="diagram view-evo" data-diagram="architecture-evolution" style="flex:1"></div>
+  <aside class="notes">
+    <p>Here's the whole thing.</p>
+    <p>On the left, the write side. The command API holds the business rules, in a ToDo aggregate. It appends Events to the Event Store. That's PostgreSQL.</p>
+    <p>On the right, the read side. The query API only reads read models, also in PostgreSQL, but a separate database.</p>
+    <p>In between, NATS JetStream carries the Events.</p>
+    <p>And at the bottom, the workers. A publisher moves Events from the store to NATS. A projector builds the read models. And the attachment workers handle uploads and cleanup.</p>
+    <p>It's one codebase and one image, deployed in three roles. So reads and writes scale and fail independently. Without the overhead of microservices on day one.</p>
+    <p>Every box is clickable. Let me show NATS, since I'm sure it'll come up. [click NATS]</p>
+  </aside>
+</section>
+
+<!-- 7 -->
+<section class="slide" data-title="Upload flow" data-time="3:00" data-steps="5">
+  <div class="kicker">Upload flow · press → to step through</div>
+  <div class="row" style="margin-bottom:10px">
+    <h2 style="margin:0">After step 1, the user is already free</h2>
+    <div class="spacer"></div>
+    <span class="chip" data-panel="sequence">▸ Full sequence diagram</span>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:12px;flex:1;min-height:0">
+    <div class="diagram anim" data-diagram="architecture-mvp" data-anim="upload" style="flex:1;min-height:0"></div>
+    <div>
+      <ol class="steps" style="flex-direction:row">
+        <li data-step="1" data-panel="step1"><span class="n">1</span><span><b>Request:</b> POST → Event appended → <b>202</b> + Presigned URL</span></li>
+        <li data-step="2" data-panel="step2"><span class="n">2</span><span><b>Upload:</b> PUT bytes straight to object storage</span></li>
+        <li data-step="3" data-panel="step3"><span class="n">3</span><span><b>Detect:</b> storage notifies → <code>AttachmentUploaded</code> → NATS</span></li>
+        <li data-step="4" data-panel="step4"><span class="n">4</span><span><b>Project:</b> projector sets <code>AVAILABLE</code> in the read model</span></li>
+        <li data-step="5" data-panel="step5"><span class="n">5</span><span><b>Read:</b> polling with <code>ETag</code> → <b>200 AVAILABLE</b></span></li>
+      </ol>
+    </div>
+  </div>
+  <aside class="notes">
+    <p>Let's follow one upload, step by step.</p>
+    <p>[→] Step one. The client posts the file's name, type and size. The command API checks the rules, appends an Event, and answers 202 with a presigned URL. That's milliseconds. From here on, the user is free.</p>
+    <p>[→] Step two. The client uploads the bytes directly to object storage. Our services aren't involved at all.</p>
+    <p>[→] Step three. Storage tells us a new object exists. A worker confirms the upload on the aggregate. That appends AttachmentUploaded, and the publisher sends it to NATS. Note: the source of truth is storage, not the client. If the browser closes right after the upload, we still know.</p>
+    <p>[→] Step four. The projector updates the read model. The attachment is now AVAILABLE.</p>
+    <p>[→] Step five. The client was polling with ETags, so mostly cheap 304s. Now it gets 200 AVAILABLE, with a short-lived download URL.</p>
+    <p>That's requirement five: we know it arrived, where it is, and which ToDo owns it.</p>
+  </aside>
+</section>
+
+<!-- 8 -->
+<section class="slide" data-title="Event Sourcing & CQRS" data-time="2:30">
+  <div class="kicker">Inside the write side</div>
+  <h2>Events are the truth. Everything else is a projection.</h2>
+  <p class="lead">Event Sourcing on the command side; plain tables on the query side.</p>
+  <div class="grid g2" style="flex:1">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="card" data-panel="agg-boundary"><h3>One stream per ToDo</h3><p>Attachments live inside the ToDo aggregate, so the freeze rule is checked atomically.</p></div>
+      <div class="card" data-panel="event-table"><h3>Append with expected version</h3><p><code>UNIQUE(stream_id, version)</code> gives optimistic concurrency for free.</p></div>
+      <div class="card" data-panel="pub"><h3>The Event Store is our Outbox</h3><p>No dual write. A publisher tails the store with a checkpoint.</p></div>
+      <div class="card" data-panel="proj"><h3>Projections are ordered and rebuildable</h3><p>Apply version N+1 only. Replay the store to rebuild or add a view.</p></div>
+    </div>
+    <div class="card" data-panel="event-table" style="display:flex;flex-direction:column">
+      <h3>Stream <code>todo-7f3a…</code></h3>
+      <table class="t" style="margin-top:6px">
+        <tr><th>v</th><th>type</th><th>data</th></tr>
+        <tr><td>1</td><td class="mono">todo.created.v1</td><td class="mono">title: "Prepare Golf GTI"</td></tr>
+        <tr><td>2</td><td class="mono">attachment.upload-requested.v1</td><td class="mono">invoice.pdf · 2.1 MB</td></tr>
+        <tr><td>3</td><td class="mono">attachment.uploaded.v1</td><td class="mono">storageRef: …</td></tr>
+        <tr><td>4</td><td class="mono">todo.completed.v1</td><td class="mono">—</td></tr>
+      </table>
+      <p style="margin-top:12px;font-size:14.5px;color:var(--muted)">State = fold(events). Audit trail and history for free.</p>
+    </div>
+  </div>
+  <aside class="notes">
+    <p>Now, inside the write side. I went for Event Sourcing.</p>
+    <p>Each ToDo is one stream of Events. The current state is just a fold over that stream.</p>
+    <p>Attachments live inside the ToDo aggregate. Why? Because the freeze rule spans both. With one stream, the check is atomic. No race between "complete" and "add attachment".</p>
+    <p>Concurrency is simple. Each append says "I expect version 3". A unique constraint on stream and version does the rest.</p>
+    <p>And here's a nice property. The Event Store is also our outbox. We write once, and a publisher tails the store. So there's no dual-write problem.</p>
+    <p>On the read side, projections apply Events strictly in version order. And if a read model breaks, or we need a new one, we replay the store.</p>
+  </aside>
+</section>
+
+<!-- 9 -->
+<section class="slide" data-title="Reliability" data-time="2:30">
+  <div class="kicker">Reliability</div>
+  <h2>At-least-once everywhere. Idempotent everywhere.</h2>
+  <p class="lead">Exactly-once delivery doesn't exist across systems. Exactly-once <i>effect</i> does.</p>
+  <table class="t">
+    <tr><th>Failure</th><th>What happens</th><th>Mitigation</th></tr>
+    <tr data-panel="f-dup"><td><b>Duplicate delivery</b></td><td>Same Event or notification twice</td><td>Dedup by CloudEvent <code>id</code>; consumers check <code>aggregateversion</code></td></tr>
+    <tr data-panel="f-lost"><td><b>Lost storage notification</b></td><td>Attachment stuck in <code>PENDING</code></td><td>Sweeper checks storage (<code>HEAD</code>) before expiring</td></tr>
+    <tr data-panel="f-nats"><td><b>NATS down</b></td><td>Read models lag</td><td>Commands still work; publisher resumes from checkpoint</td></tr>
+    <tr data-panel="f-poison"><td><b>Poison message</b></td><td>Consumer fails forever</td><td>Backoff, <code>MaxDeliver = 5</code>, then Dead Letter Queue + alert</td></tr>
+    <tr data-panel="f-order"><td><b>Out-of-order Events</b></td><td>Inconsistent read model</td><td>Apply only N+1; older = ignore, newer = retry later</td></tr>
+    <tr data-panel="f-orphan"><td><b>Orphan files</b></td><td>Bytes with no valid attachment</td><td>Worker deletes them; bucket lifecycle rule as safety net</td></tr>
+  </table>
+  <div class="row" style="margin-top:14px">
+    <span class="chip" data-panel="dlq">▸ Dead Letter Queue policy</span>
+    <span class="chip" data-panel="obs">▸ What we monitor</span>
+  </div>
+  <aside class="notes">
+    <p>Let's talk about what breaks.</p>
+    <p>My starting assumption: every hop is at-least-once. The publisher, storage notifications, NATS. So everything downstream must be idempotent.</p>
+    <p>Duplicates: we dedupe by the CloudEvent id, and consumers check the aggregate version.</p>
+    <p>A lost notification: the sweeper checks storage before it expires anything. If the file is there, it confirms it. Self-healing.</p>
+    <p>NATS down: commands still work, because they only need the Event Store. Read models just lag.</p>
+    <p>A poison message: we retry with backoff, five times. Then it goes to a dead letter queue, with an alert. Never blocked forever, never silently dropped.</p>
+    <p>So, exactly-once delivery doesn't exist. But exactly-once effect does.</p>
+  </aside>
+</section>
+
+<!-- 10 -->
+<section class="slide" data-title="Tech stack" data-time="2:30">
+  <div class="kicker">Technology</div>
+  <h2>Open source, cloud-native, replaceable behind standards</h2>
+  <p class="lead">Each tool was chosen for a responsibility that already existed in the logical design. Click a row for the full comparison.</p>
+  <table class="t">
+    <tr><th>Responsibility</th><th>Choice</th><th>Instead of</th></tr>
+    <tr data-panel="nats"><td>Message Broker</td><td><b>NATS JetStream</b></td><td>Kafka · RabbitMQ · cloud queues</td></tr>
+    <tr data-panel="es"><td>Event Store</td><td><b>PostgreSQL</b> (append-only)</td><td>KurrentDB <span class="badge amber">non-OSI license</span></td></tr>
+    <tr data-panel="rm"><td>Read Models</td><td><b>PostgreSQL</b> (separate DB)</td><td>MongoDB · Redis</td></tr>
+    <tr data-panel="s3"><td>Object Storage</td><td><b>S3 API</b>: RustFS local · S3 / Ceph prod</td><td>MinIO CE <span class="badge red">archived 2026</span></td></tr>
+    <tr data-panel="gw"><td>API Gateway</td><td><b>Traefik</b></td><td>NGINX · Envoy Gateway · Kong</td></tr>
+    <tr data-panel="obs"><td>Observability</td><td><b>OpenTelemetry + Grafana</b> (Loki, Tempo, Prometheus)</td><td>Jaeger + ELK · Datadog</td></tr>
+    <tr data-panel="deploy"><td>Deployment</td><td><b>Docker Compose → Kubernetes</b> + Helm + KEDA</td><td>K8s from day one · serverless</td></tr>
+    <tr data-panel="lang"><td>Language</td><td><b>TypeScript + Fastify</b></td><td>Go · Kotlin · .NET + Marten · Python</td></tr>
+  </table>
+  <aside class="notes">
+    <p>Only now, the technology. Each tool fills a box that already existed in the design.</p>
+    <p>NATS JetStream as the broker. Light, durable, subject-based routing. Kafka would work, but it's heavy for this volume.</p>
+    <p>PostgreSQL as the Event Store and for read models. One database technology to run. I looked at KurrentDB, formerly EventStoreDB. It's purpose-built, but its current license isn't OSI open source, and the brief asks for open source.</p>
+    <p>For storage, the contract is the S3 API, not a product. And one thing I want to flag: MinIO was the default choice for years. Its community edition was archived this year, with no official images and unpatched CVEs. So locally I use RustFS, and in production S3 or Ceph.</p>
+    <p>Then Traefik, OpenTelemetry with the Grafana stack, Compose for the MVP and Kubernetes for production. TypeScript for speed.</p>
+  </aside>
+</section>
+
+<!-- 11 -->
+<section class="slide" data-title="MVP scope" data-time="1:30">
+  <div class="kicker">MVP</div>
+  <h2>Cut deliberately, designed to extend</h2>
+  <p class="lead">Every cut has a trigger, and adding it later is additive: no breaking changes.</p>
+  <div class="grid g2" style="flex:1">
+    <div class="card">
+      <h3>In the MVP <span class="badge teal">build</span></h3>
+      <ul>
+        <li>Full CQRS + Event Sourcing write path</li>
+        <li>Presigned single-part uploads up to 100 MB</li>
+        <li>Storage notifications + sweeper reconciliation</li>
+        <li>Polling with <code>ETag</code> and <code>Retry-After</code></li>
+        <li>Retries, DLQ, idempotent consumers</li>
+        <li>Tracing end to end with OpenTelemetry</li>
+        <li>Docker Compose, one command to start</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Cut → evolution <span class="badge amber">later</span></h3>
+      <div class="chips">
+        <span class="chip" data-panel="cut-auth">Authentication & ownership</span>
+        <span class="chip" data-panel="cut-multipart">Multipart &gt; 100 MB</span>
+        <span class="chip" data-panel="cut-scan">Virus scanning</span>
+        <span class="chip" data-panel="cut-realtime">Real-time (SSE, webhooks)</span>
+        <span class="chip" data-panel="cut-k8s">Kubernetes</span>
+        <span class="chip" data-panel="cut-scale">Multiple worker replicas</span>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">
+    <p>So what's in the MVP?</p>
+    <p>On the left, the full core. The whole write path with Event Sourcing, direct uploads, notifications, reliability, and tracing. Those are the hard parts, so they're in.</p>
+    <p>On the right, what I cut. Auth, big files, virus scanning, real-time, Kubernetes.</p>
+    <p>The key point: none of these cuts paint us into a corner. Each one is additive. New endpoints, new consumers, new optional fields.</p>
+  </aside>
+</section>
+
+<!-- 12 -->
+<section class="slide arch evo" data-title="Evolution" data-time="2:00">
+  <div class="row" style="margin-bottom:6px">
+    <div>
+      <div class="kicker">Evolution</div>
+      <h2 style="margin:0">New capabilities = new consumers</h2>
+    </div>
+    <div class="spacer"></div>
+    <div class="toggle"><button data-view="mvp">MVP</button><button class="on" data-view="evo">Evolution</button></div>
+  </div>
+  <p class="clickhint" style="margin:4px 0 10px">Dashed boxes are new. Driven by <b>triggers</b>, not by a calendar. <b>Click</b> them for details.</p>
+  <div class="diagram view-mvp" data-diagram="architecture-mvp" style="flex:1"></div>
+  <div class="diagram view-evo" data-diagram="architecture-evolution" style="flex:1"></div>
+  <aside class="notes">
+    <p>How does this grow?</p>
+    <p>[toggle between MVP and Evolution]</p>
+    <p>Look at the dashed boxes. Antivirus scanning, AI enrichment, webhooks, search. Each one is a new consumer of Events we already publish.</p>
+    <p>The core doesn't change. That's the real payoff of event-driven architecture.</p>
+    <p>And I'd add each one when there's a trigger. External users means auth. Files over 100 megabytes means multipart. Sustained lag means scaling the workers with KEDA.</p>
+  </aside>
+</section>
+
+<!-- 13 -->
+<section class="slide" data-title="AI enrichment" data-time="1:15">
+  <div class="kicker">Evolution spotlight</div>
+  <h2>AI plugs in without touching the core</h2>
+  <p class="lead">One new consumer turns uploaded files into structured, searchable data.</p>
+  <div class="row" style="gap:10px;margin:6px 0 20px">
+    <span class="chip mono">attachment.uploaded.v1</span><span class="arrow">→</span>
+    <span class="card" style="padding:10px 14px"><b>Extract text</b><br><span style="font-size:14px;color:var(--muted)">Apache Tika · OCR</span></span><span class="arrow">→</span>
+    <span class="card" data-panel="ai" style="padding:10px 14px"><b>LLM</b><br><span style="font-size:14px;color:var(--muted)">classify · summarise · extract fields</span></span><span class="arrow">→</span>
+    <span class="chip mono">attachment.enriched.v1</span><span class="arrow">→</span>
+    <span class="card" style="padding:10px 14px"><b>Read model + pgvector</b><br><span style="font-size:14px;color:var(--muted)">tags · summary · semantic search</span></span>
+  </div>
+  <div class="grid g3">
+    <div class="card"><h3>Invoice</h3><p>Type, supplier, amount and date extracted automatically.</p></div>
+    <div class="card"><h3>Vehicle registration</h3><p>Plate and VIN as searchable fields on the ToDo.</p></div>
+    <div class="card"><h3>Damage photo</h3><p>Short description and tags for the workshop.</p></div>
+  </div>
+  <div class="row" style="margin-top:16px"><span class="chip" data-panel="ai-risks">▸ Risks and controls</span></div>
+  <aside class="notes">
+    <p>One evolution I want to highlight, because it's close to this role.</p>
+    <p>A new worker listens to attachment uploaded. It extracts text, with Tika or OCR. Then an LLM classifies the document, summarises it, and pulls out key fields.</p>
+    <p>For a dealership: an invoice gives you supplier and amount. A registration gives you plate and VIN. A damage photo gives you a description.</p>
+    <p>It publishes attachment enriched, and a projector adds tags, a summary, and embeddings for semantic search.</p>
+    <p>Nothing in the core changes. If the model is slow or down, the file is still available. And we can replay history to enrich old files.</p>
+  </aside>
+</section>
+
+<!-- 14 -->
+<section class="slide" data-title="Recap" data-time="0:45">
+  <div class="kicker">Recap</div>
+  <h2>Five decisions to remember</h2>
+  <div class="grid g5" style="margin-top:20px">
+    <div class="card" data-panel="opt-presigned"><h3>Presigned URLs</h3><p>Bytes bypass our services. Non-blocking by design.</p></div>
+    <div class="card" data-panel="att"><h3>Storage notifications</h3><p>Storage is the source of truth for "the file arrived".</p></div>
+    <div class="card" data-panel="es"><h3>Event Sourcing on PostgreSQL</h3><p>One stream per ToDo. The store is the outbox.</p></div>
+    <div class="card" data-panel="envelope"><h3>CloudEvents over NATS</h3><p>Standard envelope, idempotent consumers, DLQ.</p></div>
+    <div class="card" data-panel="roles"><h3>One image, three roles</h3><p>Real CQRS scaling, without microservice overhead.</p></div>
+  </div>
+  <div style="flex:1;display:flex;align-items:center;justify-content:center">
+    <div style="text-align:center"><div style="font-size:64px;font-weight:800;color:var(--accent)">Questions?</div>
+    <p class="lead" style="margin:6px 0 0">Full rationale: <code>docs/documento-tecnico.md</code> · 19 ADRs</p></div>
+  </div>
+  <aside class="notes">
+    <p>To wrap up, five decisions.</p>
+    <p>Presigned URLs, so bytes never touch our services.</p>
+    <p>Storage notifications, so storage is the source of truth for "the file arrived".</p>
+    <p>Event Sourcing on PostgreSQL, with the store as our outbox.</p>
+    <p>CloudEvents over NATS, with idempotent consumers and a dead letter queue.</p>
+    <p>And one image in three roles. Real CQRS scaling, without microservice overhead.</p>
+    <p>Everything is documented in nineteen ADRs. Happy to take your questions.</p>
+  </aside>
+</section>
+
+<!-- 15 Appendix -->
+<section class="slide" data-title="Appendix · Defense" data-time="15:00">
+  <div class="kicker">Appendix · Q&amp;A</div>
+  <h2 style="margin-bottom:12px">Hard questions, short answers</h2>
+  <div class="q-grid" style="flex:1">
+    <div class="card"><h3>Consistency</h3>
+      <div class="q" data-panel="q1">What does the user see right after a Command?</div>
+      <div class="q" data-panel="q2">Why 202, even for create?</div>
+      <div class="q" data-panel="q3">What if a projection lags?</div>
+    </div>
+    <div class="card"><h3>Reliability</h3>
+      <div class="q" data-panel="q4">Duplicates and idempotency?</div>
+      <div class="q" data-panel="q5">A poison message?</div>
+      <div class="q" data-panel="q6">NATS goes down?</div>
+      <div class="q" data-panel="q7">A storage notification is lost?</div>
+    </div>
+    <div class="card"><h3>Files</h3>
+      <div class="q" data-panel="q8">Orphan uploads?</div>
+      <div class="q" data-panel="q9">Delete a ToDo with attachments?</div>
+      <div class="q" data-panel="q10">Files over 100 MB?</div>
+      <div class="q" data-panel="q11">Can a presigned URL be abused?</div>
+    </div>
+    <div class="card"><h3>Security</h3>
+      <div class="q" data-panel="q12">No auth? What does adding it cost?</div>
+      <div class="q" data-panel="q13">GDPR in an append-only store?</div>
+    </div>
+    <div class="card"><h3>Choices</h3>
+      <div class="q" data-panel="q14">Why NATS and not Kafka?</div>
+      <div class="q" data-panel="q15">Why Event Sourcing? When not?</div>
+      <div class="q" data-panel="q16">Why PostgreSQL, not KurrentDB?</div>
+    </div>
+    <div class="card"><h3>Choices (2)</h3>
+      <div class="q" data-panel="q17">Why not MinIO?</div>
+      <div class="q" data-panel="q18">Why polling, not WebSockets?</div>
+      <div class="q" data-panel="q19">Why not microservices?</div>
+    </div>
+    <div class="card"><h3>Scale &amp; process</h3>
+      <div class="q" data-panel="q20">How does it scale 100×?</div>
+      <div class="q" data-panel="q21">How do you test it?</div>
+      <div class="q" data-panel="q22">How do you version Events?</div>
+    </div>
+  </div>
+  <aside class="notes">
+    <p>Backup slide for Q&amp;A. Don't present it. Open a card only if it helps to answer.</p>
+    <p>Structure for every answer: short answer first, then the trade-off, then the ADR number.</p>
+  </aside>
+</section>
+
+</div></div>
+
+<div id="scrim"></div>
+<aside id="panel" aria-hidden="true">
+  <button class="close" title="Close (Esc)">✕</button>
+  <header><div class="pk" id="pk"></div><h3 id="pt"></h3></header>
+  <div class="body" id="pb"></div>
+</aside>
+<div id="notes"><div class="nt" id="nt"></div><div id="nb"></div></div>
+<div id="bar"><div></div></div>
+<div id="count"></div>
+<div id="help">← → navigate · S notes · P presenter · M MVP/Evolution · F fullscreen</div>
+
+<!--build:mermaid-->
+
+<script>
+const DIAGRAMS = /*build:diagrams*/{};
+
+/* ---------- Drill-down content ---------- */
+const PANELS = {};
+function P(key, kicker, title, sections, adr){ PANELS[key] = {kicker, title, sections, adr}; }
+const FOUR = (what, why, how, fail) => [['What it is', what], ['Why this, not X', why], ['How it works', how], ['What if it fails', fail]];
+
+P('client','Actor','Client', [['What it is','<p>Any API consumer: the demo web UI, another service, a script.</p>'],['How it works','<ul><li>Sends Commands, gets <code>202</code> + <code>version</code>.</li><li>Uploads bytes directly to storage with the Presigned URL.</li><li>Polls Queries with <code>If-None-Match</code>; follows <code>Retry-After</code>.</li></ul>']], 'ADR-004 · ADR-006');
+
+P('gw','Component · Traefik','API Gateway', FOUR(
+ '<p>Single entry point. Routes by HTTP method: <code>GET</code> → <code>query-api</code>, everything else → <code>command-api</code>.</p>',
+ '<ul><li><b>Traefik:</b> Docker labels in Compose, Kubernetes Gateway API later, CORS, rate limiting, OpenTelemetry tracing built in.</li><li><b>NGINX:</b> solid, but static configuration.</li><li><b>Envoy Gateway:</b> more power than we need today.</li><li><b>Kong:</b> great plugins, more moving parts.</li></ul>',
+ '<ul><li>Middlewares: CORS, rate limit, small request-size limit (only JSON comes here, never file bytes).</li><li>Later: JWT validation as a middleware. No service changes.</li></ul>',
+ '<p>Stateless: 2+ replicas behind the load balancer. If it is down, the API is down, but uploads in progress still reach storage, because they bypass the gateway.</p>'), 'ADR-016');
+
+P('cmd','Role · command-api','Command side & Todo Aggregate', FOUR(
+ '<p>Handles Commands: loads the ToDo stream, checks business rules, appends new Events. Signs upload URLs.</p>',
+ '<p>An isolated write side scales and fails independently from reads. It only talks to the Event Store; database permissions enforce that.</p>',
+ '<ol><li>Load stream → rebuild aggregate</li><li>Decide: accept (Events) or reject (<code>409</code>)</li><li>Append with expected version</li><li>Reply <code>202 {id, version}</code></li></ol><p><code>Idempotency-Key</code> returns the original response on retries. Presigning is a local crypto operation: no call to storage.</p>',
+ '<ul><li>Event Store down → <code>503</code>, reads keep working.</li><li>Version conflict → <code>412</code> if the client sent <code>If-Match</code>, otherwise an internal retry.</li></ul>'), 'ADR-001 · ADR-008 · ADR-009 · ADR-010');
+
+P('es','Component · PostgreSQL','Event Store', FOUR(
+ '<p>Append-only table, one stream per ToDo. The single source of truth.</p>',
+ '<ul><li><b>KurrentDB</b> (ex EventStoreDB): purpose-built, but its Kurrent License v1 is <b>not OSI open source</b>, and it is one more technology to run.</li><li><b>NATS as the store:</b> retention and compaction policies would own our history.</li><li><b>PostgreSQL:</b> one database technology, managed everywhere, CloudNativePG on Kubernetes, the team knows it.</li></ul>',
+ '<pre>events(global_position bigserial,\n       stream_id uuid, version int,\n       type text, data jsonb, metadata jsonb,\n       UNIQUE (stream_id, version))</pre><p>The unique constraint is optimistic concurrency. Appends are serialised with an advisory lock so the publisher never skips an Event committed out of order.</p>',
+ '<ul><li>Down → Commands fail fast with <code>503</code>; Queries keep serving.</li><li>Backups + point-in-time recovery.</li><li>Throughput ceiling of serialised appends → evolve to <code>xid8</code> ordering or a dedicated store.</li></ul>'), 'ADR-008 · ADR-014');
+
+P('qry','Role · query-api','Query side', FOUR(
+ '<p>Serves every <code>GET</code> from the read models. Signs short-lived download URLs.</p>',
+ '<p>Reads are most of the traffic, so they scale on their own. No access to the Event Store at all.</p>',
+ '<ul><li><code>ETag</code> + <code>If-None-Match</code> → cheap <code>304</code> while polling.</li><li><code>Retry-After</code> while something is <code>PENDING</code>.</li><li>Read-your-writes: the client waits for <code>version ≥</code> the one from the <code>202</code>.</li><li>Evolution: an SSE endpoint here, fed by NATS.</li></ul>',
+ '<p>Read models down → reads fail, Commands are still accepted. Staleness is bounded by projection lag, which we measure and alert on.</p>'), 'ADR-006 · ADR-010');
+
+P('rm','Component · PostgreSQL','Read Models', FOUR(
+ '<p>Denormalised tables shaped for the Queries: <code>todos</code>, <code>attachments</code>, <code>projection_checkpoints</code>.</p>',
+ '<p>Same technology as the Event Store, but a separate database and user. Search needs later become extra projections (OpenSearch, pgvector), not a migration.</p>',
+ '<p>The projector updates the row <b>and</b> its checkpoint in one transaction: an exactly-once effect.</p>',
+ '<p>Corrupted, or a new view needed → drop it and replay from the Event Store.</p>'), 'ADR-014');
+
+P('nats','Component · NATS JetStream','Message Broker', FOUR(
+ '<p>Distributes CloudEvents to every consumer: durable, acknowledged, replayable.</p>',
+ '<ul><li><b>Kafka:</b> shines at huge throughput and stream processing, but it is heavy to operate for this volume. The ordering we need comes from <code>aggregateversion</code>, not partitions.</li><li><b>RabbitMQ:</b> mature queues, but subject hierarchies + JetStream persistence fit type-based routing better.</li><li><b>Cloud queues:</b> vendor lock-in, no local or on-prem.</li><li><b>NATS:</b> one small binary, clustering built in, Helm chart, KEDA scaler. It is also your stack, which is a bonus, not the reason.</li></ul>',
+ '<ul><li>Streams: <code>TODO_EVENTS</code> (<code>todo.events.&lt;type&gt;</code>), <code>STORAGE_EVENTS</code> (work queue), <code>DLQ</code>.</li><li>Dedup: <code>Nats-Msg-Id</code> = CloudEvent <code>id</code>.</li><li>Durable pull consumers, explicit ack, backoff, <code>MaxDeliver = 5</code>.</li></ul>',
+ '<ul><li>Down → Commands still work (Event Store). The publisher resumes from its checkpoint; read models lag.</li><li>Production: 3-node cluster.</li><li>No native DLQ → we republish to <code>dlq.&lt;consumer&gt;</code> after <code>MaxDeliver</code>.</li></ul>'), 'ADR-012 · ADR-013');
+
+P('s3','Component · S3 API','Object Storage', FOUR(
+ '<p>Holds the bytes. Clients upload and download directly with Presigned URLs.</p>',
+ '<ul><li><b>The contract is the S3 API</b>, not a product.</li><li>Local MVP: <b>RustFS</b> (Apache 2.0). Production: <b>AWS S3</b> or <b>Ceph RGW</b> on-prem.</li><li><b>MinIO CE:</b> maintenance mode in Dec 2025, no official images, repository archived in 2026, unpatched CVEs. Not a base for a new system.</li><li><b>Garage:</b> bucket notifications not confirmed. <b>SeaweedFS:</b> filer-level notifications only.</li></ul>',
+ '<ul><li>Private bucket; key <code>todos/{todoId}/attachments/{attachmentId}</code> (ids only, never file names).</li><li>URL bound to the declared size, short expiry.</li><li>CORS, encryption at rest, lifecycle rule for orphans.</li><li>"Object created" arrives by HTTP webhook: the most portable option.</li></ul>',
+ '<ul><li>Lost notification → the sweeper reconciles with <code>HEAD</code>.</li><li>Storage down → the client upload fails, the attachment expires to <code>FAILED (EXPIRED)</code>, the user retries.</li></ul>'), 'ADR-004 · ADR-005 · ADR-015');
+
+P('workers','Role · worker','Workers', [
+ ['What it is','<p>One deployable that hosts all asynchronous components:</p><table class="t"><tr><th>Component</th><th>Job</th></tr><tr><td>Event Publisher</td><td>Event Store → NATS, with checkpoint</td></tr><tr><td>Projector</td><td>NATS → read models, version-ordered</td></tr><tr><td>Storage Events Ingress</td><td>Webhook → persisted in NATS → ack</td></tr><tr><td>Upload Worker</td><td><code>ConfirmAttachmentUpload</code>; deletes orphans</td></tr><tr><td>Expiry Sweeper</td><td>Expires stale <code>PENDING</code>, after a <code>HEAD</code> check</td></tr><tr><td>Cleanup Worker</td><td>Deletes files on <code>TodoDeleted</code> / <code>AttachmentDeleted</code></td></tr><tr><td>Dead Letter Queue</td><td>Messages that failed 5 times, with the error</td></tr></table>'],
+ ['Why this, not X','<p>Grouped in one role, with one replica in the MVP: the publisher and the sweeper need a single active instance. Later they split, with leader election and KEDA scaling on JetStream lag.</p>'],
+ ['What if it fails','<p>Crash → resume from checkpoint or redelivery. Every component is idempotent.</p>']], 'ADR-010 · ADR-012');
+
+P('pub','Component','Event Publisher: the Event Store is our Outbox', [
+ ['How it works','<ul><li>Reads new Events by <code>global_position</code> from its last checkpoint.</li><li>Publishes each Event to <code>todo.events.&lt;type&gt;</code> with <code>Nats-Msg-Id</code> = Event <code>id</code>.</li><li>Saves the checkpoint.</li></ul>'],
+ ['Why no Transactional Outbox?','<p>With Event Sourcing the Event <b>is</b> the write. There is no second write to keep in sync, so the store plays the outbox role.</p>'],
+ ['What if it fails','<p>Crash after publishing but before checkpointing → it publishes again. That is at-least-once; NATS dedup and idempotent consumers absorb it.</p>']], 'ADR-008 · ADR-013');
+
+P('proj','Component','Projector', [
+ ['How it works','<ul><li>Consumes CloudEvents, updates read models.</li><li>Applies an Event only if <code>aggregateversion = current + 1</code>.</li><li>Lower or equal → duplicate, ignore. Higher → <code>nak</code> with delay, wait for the missing one.</li><li>Row + checkpoint in one transaction.</li></ul>'],
+ ['Rebuild','<p>A new or broken view is rebuilt by replaying the Event Store, not NATS (NATS retention is limited).</p>']], 'ADR-012 · ADR-014');
+
+P('att','Components','Attachment & Cleanup Workers', [
+ ['How it works','<ul><li><b>Ingress:</b> receives the storage webhook, persists it in NATS, then acks. If NATS is down, storage retries.</li><li><b>Upload Worker:</b> runs <code>ConfirmAttachmentUpload</code> → <code>AttachmentUploaded</code>. Validates against the write model, not a read model.</li><li><b>Sweeper:</b> expires <code>PENDING</code> after <code>expiresAt</code> + grace, but checks storage with <code>HEAD</code> first.</li><li><b>Cleanup:</b> on <code>TodoDeleted</code>, deletes prefix <code>todos/{id}/</code>.</li></ul>'],
+ ['Why storage notifications, not client confirmation?','<p>Storage is the source of truth. If the client disconnects right after the upload, we still know. No extra endpoint in the contract.</p>'],
+ ['Edge cases','<ul><li>ToDo <code>COMPLETED</code> → the confirmation is still accepted (work already accepted finishes).</li><li>ToDo deleted → rejected, and the object is deleted as an orphan.</li><li>Grace period: URL expiry is checked when the PUT <i>starts</i>, so a PUT can finish after <code>expiresAt</code>.</li></ul>']], 'ADR-005 · ADR-009');
+
+P('roles','Decision','One image, three roles', [
+ ['Decision','<p>One codebase and image, started as <code>command-api</code>, <code>query-api</code> or <code>worker</code>. The gateway makes it look like one API.</p>'],
+ ['Why this, not X','<ul><li><b>Modular monolith:</b> reads and writes would scale and fail together; CQRS stays theoretical.</li><li><b>Microservices on day one:</b> many builds and pipelines for an MVP.</li></ul>'],
+ ['Guard rails','<p>Separate databases and users with restricted grants: the writer cannot read read models, the reader cannot touch the Event Store. Extracting services later is mechanical.</p>']], 'ADR-010');
+
+/* Evolution nodes */
+P('idp','Evolution · Keycloak','Identity Provider', [['When','<p>External users, or several dealerships (tenants).</p>'],['How','<ul><li>OIDC login; the gateway validates JWTs (no service change).</li><li>Authorisation needs <code>ownerId</code> / <code>tenantid</code> in aggregate, Events and read models, plus <code>actorid</code> in the envelope.</li><li>Old Events have no owner → default owner or upcasting.</li></ul>']], 'ADR-002');
+P('scan','Evolution · ClamAV','Antivirus Scanner', [['When','<p>Files from third parties, or files shared outside the team.</p>'],['How','<p>New states <code>UPLOADED → SCANNING → AVAILABLE</code>. A worker scans and records the result on the aggregate. Old clients see an unknown status and treat it as "not yet available" (extensible enum).</p>']], 'ADR-003');
+P('ai','Evolution · AI','AI Enrichment', [['How','<ol><li>Consumes <code>attachment.uploaded.v1</code>.</li><li>Extracts text: Apache Tika, OCR (Tesseract).</li><li>LLM: document type, short summary, key fields (plate, amount, date).</li><li>Publishes <code>attachment.enriched.v1</code>; a projector adds <code>summary</code>, <code>tags</code>, embeddings (pgvector).</li></ol>'],['Why it fits','<ul><li>Zero change to producers or to the upload flow.</li><li>Eventually consistent: the file is already <code>AVAILABLE</code>.</li><li>Replay history to enrich old files.</li><li>Polyglot: this worker can be Python.</li></ul>']], 'Section 4.1');
+P('ai-risks','Evolution · AI','Risks and controls', [['Personal data','<p>Documents can contain personal data. Use a self-hosted model or a provider with a data processing agreement.</p>'],['Cost','<p>Limits by size and type; a queue with bounded concurrency.</p>'],['Model mistakes','<p>Results are suggestions, never truth. Optional human validation. Failures go to retry and the DLQ, like any consumer.</p>']], 'Section 4.1');
+P('hook','Evolution','Webhook Dispatcher', [['When','<p>Integrations with other dealership systems (DMS, CRM).</p>'],['How','<p>Subscriptions per Event type; HMAC-signed payloads; retries with backoff; DLQ. A new endpoint, nothing existing changes.</p>']], 'ADR-006');
+P('ext','Evolution','External systems', [['What','<p>DMS, CRM or partner systems receiving signed webhooks.</p>']], 'ADR-006');
+P('search','Evolution','Search', [['When','<p>Many ToDos, full-text or semantic search.</p>'],['How','<p>A new projection into OpenSearch (text) or pgvector (semantic), built by replaying the Event Store.</p>']], 'Section 4');
+
+/* Slide 2 */
+const RS = {
+ RA1:['Visible eventual consistency','CQRS reads lag writes, so the client must tell "accepted" from "done".','Clients handle <code>202</code> + <code>version</code>. In exchange, nothing blocks.'],
+ RA2:['Idempotency','Networks retry and brokers redeliver.','A key table and dedup logic. In exchange: exactly-once effects.'],
+ RA3:['Orphan uploads expire','A client can ask for a URL and never upload.','A sweeper with a grace period.'],
+ RA4:['Async cascade delete','R5: no file may outlive its ToDo.','Physical deletion is eventual.'],
+ RA5:['Private storage','Even without auth, files must never be public.','Short-lived URLs both ways.'],
+ RA6:['End-to-end tracing','An asynchronous flow is hard to debug without correlation.','<code>traceparent</code> travels inside every CloudEvent.'],
+ RA7:['Complete / reopen lifecycle','A ToDo you cannot complete is not realistic, and it gives the write side real rules.','Three extra Commands; COMPLETED freezes the ToDo.'],
+ S1:['100 MB per file (MVP)','Covers PDFs, photos, typical ZIPs.','Configurable; multipart (opt-in) for bigger files later.'],
+ S2:['Ordering only within a ToDo','Events of different ToDos are independent.','No global ordering needed: <code>aggregateversion</code> is enough.'],
+ S3:['Modest volume','It is a case study for an internal tool.','Design to scale horizontally, but no premature optimisation.'],
+ S4:['Internal tool, no auth (MVP)','Trusted network; the brief does not mention users.','Authentication is cheap to add; authorisation is not (Events need an owner).'],
+ S5:['No right-to-erasure (MVP)','Delete hides the ToDo and physically deletes its files.','Titles stay in old Events. Accepted risk; crypto-shredding later.']};
+for (const [k,[t,why,to]] of Object.entries(RS)) P(k, k.startsWith('RA')?'Added requirement':'Assumption', t, [['Why', '<p>'+why+'</p>'], ['Trade-off', '<p>'+to+'</p>']], k.startsWith('RA')?'Section 1.2':'Section 1.3');
+
+/* Slide 3 */
+P('freeze','Business rule','COMPLETED freezes the ToDo', [['Rules','<table class="t"><tr><th>Operation</th><th>OPEN</th><th>COMPLETED</th></tr><tr><td>Retrieve</td><td>yes</td><td>yes</td></tr><tr><td>Complete</td><td>yes</td><td>409</td></tr><tr><td>Reopen</td><td>409</td><td>yes</td></tr><tr><td>Edit title / description</td><td>yes</td><td>409</td></tr><tr><td>Attach / delete attachment</td><td>yes</td><td>409</td></tr><tr><td>Delete ToDo</td><td>yes</td><td>yes</td></tr></table>'],['Why an enum, not a boolean','<p><code>status: OPEN | COMPLETED</code> can grow (e.g. <code>ARCHIVED</code>) without breaking the contract. A boolean cannot.</p>']], 'ADR-001');
+P('inflight','Business rule','Uploads in flight still finish', [['Rule','<p>Freezing rejects <b>new</b> Commands. It does not cancel asynchronous work that was already accepted. A <code>PENDING</code> attachment can become <code>AVAILABLE</code> after the ToDo is completed.</p>'],['Rejected alternative','<p>Blocking "complete" while uploads are pending would tie the ToDo lifecycle to a client and a network we do not control.</p>']], 'ADR-001');
+P('att-states','Design','Attachment states in the MVP', [['States','<p><code>PENDING → AVAILABLE</code>, or <code>FAILED</code> with <code>reason: EXPIRED | REJECTED</code>. Deleted attachments return <code>404</code>.</p>'],['Why no UPLOADED / SCANNING yet','<p>No content validation in the MVP: size is enforced by the signed URL. Scanning adds <code>UPLOADED → SCANNING</code> later, and the extensible enum makes that non-breaking.</p>']], 'ADR-003');
+
+/* Slide 4 */
+P('ep-attach','Contract','POST /todos/{id}/attachments', [['Request','<pre>{\n  "fileName": "invoice.pdf",\n  "contentType": "application/pdf",\n  "size": 2202009\n}</pre>'],['Response · 202 Accepted','<pre>{\n  "attachmentId": "9b1c…",\n  "status": "PENDING",\n  "upload": {\n    "url": "https://…",\n    "method": "PUT",\n    "headers": { "Content-Type": "application/pdf" },\n    "expiresAt": "2026-12-16T10:15:00Z"\n  }\n}</pre>'],['Notes','<ul><li><code>413</code> if the declared size exceeds the limit; the URL is bound to that size.</li><li><code>409</code> if the ToDo is COMPLETED.</li><li>Future: <code>upload.parts[]</code> for clients that opt in to multipart.</li></ul>']], 'ADR-004');
+P('cmd-202','Convention','202 + version, read-your-writes', [['Why','<p>Every Command is accepted now and visible on the read side shortly. One rule for clients, no exceptions.</p>'],['Read-your-writes','<p>The <code>202</code> carries the new <code>version</code>. The client treats a resource as up to date when a <code>GET</code> returns <code>version ≥</code> that value.</p>']], 'ADR-006');
+P('idem','Convention','Idempotency-Key and If-Match', [['Idempotency-Key','<p>Client-generated. A retry with the same key returns the original response, so a retried <code>CompleteTodo</code> gets <code>202</code>, not <code>409</code>.</p>'],['If-Match','<p>Optional expected version. With Event Sourcing it maps directly to the expected stream version. Mismatch → <code>412</code>. Without it, last write wins.</p>']], 'ADR-001 · ADR-008');
+P('enums','Convention','Extensible enums', [['Rule','<p>Clients MUST tolerate unknown enum values and treat them as "not yet available".</p>'],['Payoff','<p>Adding <code>UPLOADED</code> or <code>SCANNING</code> later is not a breaking change.</p>']], 'ADR-003');
+P('envelope','Contract · AsyncAPI','CloudEvents envelope', [['Example','<pre>{\n  "specversion": "1.0",\n  "id": "e5d2…",\n  "source": "/todo-service",\n  "type": "attachment.uploaded.v1",\n  "subject": "7f3a…",            // todoId\n  "time": "2026-12-16T10:05:12Z",\n  "aggregateversion": 3,\n  "traceparent": "00-4bf9…-01",\n  "data": { "attachmentId": "9b1c…", "size": 2202009,\n            "storageRef": "…" }\n}</pre>'],['Why CloudEvents','<p>A CNCF standard instead of a home-made format; SDKs everywhere; metadata survives storage and transport. Versioning: major version in <code>type</code>; additive changes keep it.</p>'],['Rejected','<ul><li>Custom envelope: one more format to document and adapt.</li><li>Broker headers only: metadata lost when stored in the Event Store.</li></ul>']], 'ADR-007');
+P('noleak','Principle','No vendor leakage', [['What','<p>The REST contract never exposes <code>bucket</code>, <code>key</code> or provider names. Upload and download URLs are opaque. <code>storageRef</code> exists only in internal Events.</p>'],['Payoff','<p>We could switch from RustFS to S3 or Ceph without touching a single client.</p>']], 'ADR-004 · ADR-007');
+
+/* Slide 5 */
+P('opt-presigned','Chosen','Presigned URL: control plane vs data plane', [['Why','<ul><li>The API only handles intent and metadata: it answers in milliseconds no matter how many uploads run.</li><li>Bandwidth is the storage\'s problem, and storage is built for it.</li><li>Opaque <code>upload.url</code>: the provider stays hidden.</li></ul>'],['Costs','<ul><li>Two steps for the client.</li><li>CORS on the bucket.</li><li>We need another signal for "upload finished": storage notifications.</li></ul>']], 'ADR-004');
+P('opt-proxy','Rejected','Upload through the API', [['Why rejected','<p>Bytes flow through our pods: memory, bandwidth, timeouts. API scaling becomes tied to file size, and the connection is held for the whole upload. It meets "non-blocking" worse.</p>']], 'ADR-004');
+P('opt-tus','Later','Resumable uploads (tus)', [['Why later','<p>Great for huge files on bad networks, but it needs a <code>tusd</code> server and a client library. Overkill for 100 MB. The planned path is S3 multipart with presigned parts, opt-in.</p>']], 'ADR-004');
+P('signed-size','Security','How the 100 MB limit is enforced', [['How','<p>The client declares <code>size</code>. We reject anything above the limit with <code>413</code>, and we sign the URL with that exact size. Storage rejects any upload that does not match. No post-upload validation step needed.</p>']], 'ADR-004');
+P('bearer','Security','Is a presigned URL a risk?', [['Answer','<p>It is a bearer token, so we limit it: short expiry, one object key, one method, a fixed size. It cannot list, read other objects or overwrite them. With auth, the URL is only issued to authorised users; with scanning, files are not <code>AVAILABLE</code> until clean.</p>']], 'ADR-004');
+
+/* Slide 7 */
+P('step1','Upload flow · step 1','Request the upload', [['What happens','<p><code>RequestAttachmentUpload</code>: rules checked (ToDo OPEN, size ≤ limit), <code>AttachmentUploadRequested</code> appended, <code>202</code> with the Presigned URL.</p>'],['What can fail','<ul><li>ToDo COMPLETED → <code>409</code>. Too big → <code>413</code>.</li><li>Event Store down → <code>503</code>; the client retries with the same <code>Idempotency-Key</code>.</li></ul>']], 'ADR-004');
+P('step2','Upload flow · step 2','Upload the bytes', [['What happens','<p>The client <code>PUT</code>s straight to storage. Our services are not involved.</p>'],['What can fail','<ul><li>Network drop → the client retries the PUT while the URL is valid.</li><li>Never uploads → the sweeper expires it to <code>FAILED (EXPIRED)</code>.</li><li>Wrong size → storage rejects it.</li></ul>']], 'ADR-004 · ADR-005');
+P('step3','Upload flow · step 3','Detect the upload', [['What happens','<p>Storage sends "object created" to the Ingress; it is persisted in NATS; the Upload Worker runs <code>ConfirmAttachmentUpload</code>; <code>AttachmentUploaded</code> is appended and published.</p>'],['What can fail','<ul><li>Duplicate notification → the aggregate ignores it.</li><li>Lost notification → the sweeper finds the object with <code>HEAD</code>.</li><li>ToDo deleted meanwhile → the object is deleted as an orphan.</li></ul>']], 'ADR-005 · ADR-009');
+P('step4','Upload flow · step 4','Project', [['What happens','<p>The projector applies version N+1 and sets <code>AVAILABLE</code>, in the same transaction as its checkpoint.</p>'],['What can fail','<p>Out of order → wait for the missing version. Repeated failure → DLQ + alert.</p>']], 'ADR-012');
+P('step5','Upload flow · step 5','Read the result', [['What happens','<p>Polling with <code>If-None-Match</code> returns <code>304</code> until something changes, then <code>200 AVAILABLE</code> with a short-lived download URL.</p>'],['Why polling','<p>Stateless, cacheable, pure OpenAPI. SSE comes later as a new endpoint.</p>']], 'ADR-006');
+P('sequence','Upload flow','Full sequence diagram', [['', '<div class="diagram" data-diagram="upload-flow"></div>']], 'Section 2.3');
+
+/* Slide 8 */
+P('agg-boundary','Design','Attachments inside the ToDo aggregate', [['Why','<ul><li>The freeze rule spans ToDo and attachments: one stream makes the check atomic.</li><li><code>subject = todoId</code> and <code>aggregateversion</code> = REST <code>version</code>.</li><li>Cascade delete needs no saga.</li></ul>'],['Cost','<p>The upload worker can conflict with a user edit → re-read and retry. Negligible at our volume. A ToDo with thousands of attachments would justify a separate aggregate.</p>'],['Internal vs user Commands','<p>Users are blocked on COMPLETED. Internal Commands (<code>ConfirmAttachmentUpload</code>, <code>ExpireAttachmentUpload</code>) still run on COMPLETED, but never on a deleted ToDo.</p>']], 'ADR-009');
+P('event-table','Design','Event Store schema', [['Table','<pre>events(\n  global_position bigserial,\n  stream_id       uuid,\n  version         int,\n  type            text,\n  data            jsonb,\n  metadata        jsonb,\n  recorded_at     timestamptz,\n  UNIQUE (stream_id, version)\n)</pre>'],['Optimistic concurrency','<p>Two writers both expecting version 3 → one insert violates the unique constraint → retry or <code>412</code>.</p>'],['Commit-order gap','<p>A <code>bigserial</code> is assigned at insert, not at commit, so a reader could skip a slow transaction. In the MVP, appends are serialised with an advisory lock.</p>']], 'ADR-014');
+
+/* Slide 9 */
+P('f-dup','Failure mode','Duplicate delivery', [['Answer','<p>Three layers: NATS dedup window on <code>Nats-Msg-Id</code>; projectors compare <code>aggregateversion</code>; the aggregate ignores a confirmation already applied.</p>']], 'ADR-012');
+P('f-lost','Failure mode','Lost storage notification', [['Answer','<p>Before expiring a <code>PENDING</code> attachment, the sweeper does a <code>HEAD</code> on the object. If it exists, it confirms the upload instead. The system heals itself.</p>']], 'ADR-005');
+P('f-nats','Failure mode','NATS down', [['Answer','<p>Commands keep working (they only need the Event Store). The publisher resumes from its checkpoint. The Ingress returns 5xx, so storage retries the webhook. Reads are stale meanwhile.</p>']], 'ADR-012 · ADR-013');
+P('f-poison','Failure mode','Poison message', [['Answer','<p>Exponential backoff, <code>MaxDeliver = 5</code>, then the DLQ with the error and original metadata. Alert if the DLQ is not empty; replay with a tool after fixing the cause.</p>']], 'ADR-012');
+P('f-order','Failure mode','Out-of-order Events', [['Answer','<p>Projectors apply only version N+1. Lower → duplicate, ignore. Higher → <code>nak</code> with delay until the gap is filled.</p>']], 'ADR-012');
+P('f-orphan','Failure mode','Orphan files', [['Answer','<p>Late upload after expiry, or after the ToDo was deleted → the Upload Worker deletes the object. Anything missed → the bucket lifecycle rule.</p>']], 'ADR-005');
+P('dlq','Policy','Dead Letter Queue', [['Policy','<ul><li>Retries with exponential backoff, <code>MaxDeliver = 5</code>.</li><li>Then republish to <code>dlq.&lt;consumer&gt;</code> with error and original headers (JetStream has no native DLQ; its max-deliveries advisory helps).</li><li>Alert when the DLQ is not empty.</li><li>Replay tool after the fix, safe because consumers are idempotent.</li></ul>'],['Why not retry forever / drop?','<p>Retry forever blocks the consumer. Dropping loses data silently.</p>']], 'ADR-012');
+P('obs','Component · OpenTelemetry + Grafana','Observability', FOUR(
+ '<p>Traces, logs and metrics across APIs, Event Store, NATS, workers and projections.</p>',
+ '<ul><li><b>OpenTelemetry:</b> open standard; change the backend without re-instrumenting.</li><li><b>Grafana, Tempo, Loki, Prometheus/Mimir:</b> open source and your stack.</li><li>Jaeger + ELK: more pieces. Datadog: cost and lock-in.</li></ul>',
+ '<ul><li><code>traceparent</code> rides in every CloudEvent, so one trace spans the async flow.</li><li>Key metrics: publisher and projection lag, JetStream pending, DLQ size, age of the oldest <code>PENDING</code>, p95 Command latency.</li><li>Local: one <code>grafana/otel-lgtm</code> container.</li></ul>',
+ '<p>Telemetry is fire-and-forget: if the collector is down, the system keeps running.</p>'), 'ADR-017');
+P('deploy','Platform','Deployment', FOUR(
+ '<p>Docker Compose for the MVP; Kubernetes for production.</p>',
+ '<ul><li>K8s from day one (kind, k3d): too much friction to demonstrate a design.</li><li>Serverless: long-running consumers, lock-in, hard to run locally.</li></ul>',
+ '<ul><li>Helm, NATS chart, CloudNativePG or managed PostgreSQL.</li><li>HPA for the APIs, KEDA for workers on JetStream lag.</li><li>Next: GitOps with Argo CD.</li></ul>',
+ '<p>Same images everywhere; only the orchestration changes.</p>'), 'ADR-018');
+P('lang','Implementation','TypeScript + Fastify', FOUR(
+ '<p>Node.js LTS, Fastify, Ajv validation from the same JSON Schemas, types generated from OpenAPI, <code>@nats-io/jetstream</code>, AWS SDK v3, <code>pg</code>.</p>',
+ '<ul><li><b>Go:</b> great for NATS, more boilerplate, slower MVP.</li><li><b>Kotlin/Spring, .NET + Marten:</b> excellent Event Sourcing support, more ceremony.</li><li><b>Python:</b> best AI ecosystem, weaker contract typing; kept for the AI worker.</li></ul>',
+ '<p>A minimal, explainable Event Sourcing core: append with expected version, load stream, checkpointed publisher.</p>',
+ '<p>Single-threaded event loop is fine: bytes never go through the API.</p>'), 'ADR-019');
+
+/* Slide 11 */
+P('cut-auth','Cut','Authentication & ownership', [['Trigger','<p>External users or several dealerships.</p>'],['Cost of adding later','<p>Authentication: a gateway middleware. Authorisation: <code>ownerId</code>/<code>tenantid</code> in aggregate, Events, read models; old Events need a default owner. Documented, not hidden.</p>']], 'ADR-002');
+P('cut-multipart','Cut','Multipart uploads over 100 MB', [['Trigger','<p>Real files above 100 MB.</p>'],['How','<p><code>upload.parts[]</code>, opt-in by the client. Storage notifies on completion, so the worker does not change.</p>']], 'ADR-004');
+P('cut-scan','Cut','Virus scanning', [['Trigger','<p>Third-party or shared files.</p>'],['How','<p><code>UPLOADED → SCANNING → AVAILABLE</code> with a ClamAV worker. Non-breaking thanks to extensible enums.</p>']], 'ADR-003');
+P('cut-realtime','Cut','Real-time (SSE, webhooks)', [['Trigger','<p>Collaborative UI or system integrations.</p>'],['How','<p>New endpoints only: SSE in <code>query-api</code>; a webhook dispatcher with HMAC signatures.</p>']], 'ADR-006');
+P('cut-k8s','Cut','Kubernetes', [['Trigger','<p>First production deployment.</p>'],['How','<p>Same images; Helm charts; KEDA and HPA.</p>']], 'ADR-018');
+P('cut-scale','Cut','Multiple worker replicas', [['Trigger','<p>Sustained consumer lag.</p>'],['How','<p>Split the worker role; leader election for the publisher and sweeper; competing consumers for the rest (ordering is handled by versions).</p>']], 'ADR-010');
+
+/* Q&A */
+const QA = {
+ q1:['What does the user see right after a Command?','A <code>202</code> with the id and the new version. The UI can update optimistically. Reads catch up in milliseconds; the client knows it is up to date when a <code>GET</code> returns that version or higher.','ADR-006'],
+ q2:['Why 202, even for create?','One rule for every Command. With Event Sourcing the write is durable at 202; only the projection lags. A 201 would suggest the resource is readable immediately, and it may not be.','ADR-006'],
+ q3:['What if a projection lags?','Reads are stale but correct, and nothing is lost. We measure projection lag and alert on it. Fix: scale the projector, or replay if it is broken.','ADR-012'],
+ q4:['Duplicates and idempotency?','Every hop is at-least-once, so we dedupe on three levels: NATS on the message id, projectors on aggregate version, the aggregate on its own state. Exactly-once effect, not exactly-once delivery.','ADR-012'],
+ q5:['A poison message?','Backoff retries, five attempts, then the dead letter queue with the error. An alert fires. We fix the cause and replay. Never stuck forever, never dropped silently.','ADR-012'],
+ q6:['NATS goes down?','Commands keep working, they only need the Event Store. Events wait there; the publisher resumes from its checkpoint. Storage webhooks get a 5xx and are retried. Reads are stale meanwhile.','ADR-013'],
+ q7:['A storage notification is lost?','The sweeper checks storage with HEAD before expiring an attachment. If the file is there, it confirms it. Self-healing.','ADR-005'],
+ q8:['Orphan uploads?','Three cases. Never uploaded: expire it. Uploaded late, after expiry or delete: the worker deletes the object. Anything else: a lifecycle rule on the bucket.','ADR-005'],
+ q9:['Delete a ToDo with attachments?','TodoDeleted hides it immediately. The cleanup worker deletes the prefix todos/{id}/, idempotently. Late uploads are cleaned as orphans. The key design makes it one operation, so no saga is needed.','ADR-009'],
+ q10:['Files over 100 MB?','S3 multipart with presigned parts, opt-in in the request, so old clients never break. Storage still emits "object created" at the end, so the worker is unchanged.','ADR-004'],
+ q11:['Can a presigned URL be abused?','It is a bearer token, so it is narrow: short expiry, one key, one method, fixed size. It cannot list or overwrite other objects. Later, auth decides who gets one, and scanning decides when a file is available.','ADR-004'],
+ q12:['No auth? What does adding it cost?','Assumption: an internal tool. Authentication is a gateway middleware, no service change. Authorisation is the real cost: an owner in aggregate, Events and read models, and a default owner for old Events. I documented that instead of pretending it is free.','ADR-002'],
+ q13:['GDPR in an append-only store?','MVP assumption: no erasure requirement, and files are physically deleted. Evolution: crypto-shredding. Encrypt personal fields with a key per ToDo; delete the key to forget. The store stays immutable.','ADR-008'],
+ q14:['Why NATS and not Kafka?','Our volume is modest. Kafka\'s strengths, huge throughput and stream processing, come with real operational weight. NATS gives durable consumers, subject routing and a KEDA scaler in one small binary. The ordering we need is per ToDo, and aggregate versions guarantee it. If we ever need Kafka, only the publisher and consumers\' transport change.','ADR-013'],
+ q15:['Why Event Sourcing? When not?','Audit trail, replayable projections, no dual write, natural optimistic concurrency. I would not use it for plain CRUD with no value in history, for heavy ad-hoc queries on the write side, or with strict erasure rules and no crypto-shredding.','ADR-008'],
+ q16:['Why PostgreSQL, not KurrentDB?','Open source was a requirement, and KurrentDB\'s current license is not OSI-approved. PostgreSQL is one technology for both sides, and managed everywhere. The cost: our own small ES layer and serialised appends. Emmett or Marten are upgrade paths.','ADR-014'],
+ q17:['Why not MinIO?','Its community edition went into maintenance mode in December 2025 and was archived in 2026: no official images, unpatched CVEs. And since our contract is the S3 API, the product is a configuration choice anyway.','ADR-015'],
+ q18:['Why polling, not WebSockets?','The flow is one-way, so WebSockets add nothing. Polling is stateless, cacheable with 304s, and pure OpenAPI. SSE is the planned upgrade, as a new endpoint.','ADR-006'],
+ q19:['Why not microservices?','I get the CQRS benefits, independent scaling and failure, with one image in three roles. Database grants enforce the boundaries. Extracting services later is mechanical.','ADR-010'],
+ q20:['How does it scale 100×?','Bytes already bypass us. APIs are stateless: scale out. Workers scale on JetStream lag with KEDA. Read replicas and OpenSearch for reads. The publisher moves to transaction-id ordering or partitioning; a CDN serves downloads.','ADR-010 · ADR-018'],
+ q21:['How do you test it?','Contracts linted in CI. Aggregate tests: given Events, when Command, then Events. Idempotency tests that replay duplicates. Integration tests with Testcontainers: PostgreSQL, NATS, RustFS. Consumer-driven contract tests later.','Section 5'],
+ q22:['How do you version Events?','Major version in the type. Additive changes keep the type; consumers ignore unknown fields. Breaking changes: a new type, upcasting of old Events on read, and both versions published during the migration.','ADR-007']};
+for (const [k,[t,a,adr]] of Object.entries(QA)) P(k, 'Q&A', t, [['Short answer','<p>'+a+'</p>']], adr);
+
+/* ---------- Engine ---------- */
+const deck = document.getElementById('deck');
+const slides = [...document.querySelectorAll('.slide')];
+let cur = 0, step = 0, startedAt = null, slideStartedAt = Date.now();
+
+function fit(){
+  const w = innerWidth, h = innerHeight, s = Math.min(w/1280, h/720);
+  deck.style.transform = 'scale('+s+')';
+  deck.style.left = ((w - 1280*s)/2)+'px';
+  deck.style.top = ((h - 720*s)/2)+'px';
+}
+addEventListener('resize', fit); fit();
+
+function go(i){
+  i = Math.max(0, Math.min(slides.length-1, i));
+  slides[cur].classList.remove('active');
+  cur = i; slides[cur].classList.add('active');
+  slideStartedAt = Date.now();
+  history.replaceState(null, '', '#'+(cur+1));
+  setStep(0);
+  update();
+}
+function next(){ const max = +(slides[cur].dataset.steps||0); if (step < max) setStep(step+1); else go(cur+1); }
+function prev(){ if (step > 0) setStep(step-1); else go(cur-1); }
+
+function update(){
+  document.querySelector('#bar div').style.width = ((cur+1)/slides.length*100)+'%';
+  document.getElementById('count').textContent = (cur+1)+' / '+slides.length;
+  const s = slides[cur];
+  document.getElementById('nt').textContent = 'Notes · '+(cur+1)+'. '+s.dataset.title+' · '+(s.dataset.time||'');
+  document.getElementById('nb').innerHTML = s.querySelector('.notes') ? s.querySelector('.notes').innerHTML : '';
+  syncPresenter();
+}
+
+/* panel */
+const panel = document.getElementById('panel'), scrim = document.getElementById('scrim');
+function openPanel(key){
+  const p = PANELS[key]; if(!p) return;
+  document.getElementById('pk').textContent = p.kicker || '';
+  document.getElementById('pt').textContent = p.title;
+  document.getElementById('pb').innerHTML = p.sections.map(([h,b]) => '<section>'+(h?'<h4>'+h+'</h4>':'')+b+'</section>').join('') + (p.adr ? '<span class="adr">'+p.adr+'</span>' : '');
+  panel.classList.add('on'); scrim.classList.add('on'); panel.setAttribute('aria-hidden','false');
+  renderPending(document.getElementById('pb'));
+}
+function closePanel(){ panel.classList.remove('on'); scrim.classList.remove('on'); panel.setAttribute('aria-hidden','true'); }
+scrim.onclick = closePanel; panel.querySelector('.close').onclick = closePanel;
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-panel]');
+  if (el && !panel.contains(el)) { openPanel(el.dataset.panel); }
+});
+
+/* MVP / Evolution toggle */
+function setView(slide, view){
+  slide.classList.toggle('evo', view === 'evo');
+  slide.querySelectorAll('.toggle button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+}
+document.querySelectorAll('.toggle button').forEach(b => b.onclick = e => { e.stopPropagation(); setView(b.closest('.slide'), b.dataset.view); });
+
+/* notes */
+function toggleNotes(){ document.getElementById('notes').classList.toggle('on'); }
+
+/* Mermaid */
+let diagramSeq = 0;
+const NODE_RE = /flowchart-([A-Za-z0-9]+)-\d+$/;
+const EDGE_RE = /L[-_]([A-Za-z0-9]+)[-_]([A-Za-z0-9]+)[-_]\d+$/;
+async function renderDiagram(el){
+  if (el.dataset.rendered) return;
+  el.dataset.rendered = '1';
+  const src = DIAGRAMS[el.dataset.diagram];
+  if (!src) { el.textContent = 'Missing diagram: '+el.dataset.diagram; return; }
+  try {
+    const { svg } = await mermaid.render('mmd'+(++diagramSeq), src);
+    el.innerHTML = svg;
+    wire(el);
+  } catch (err) { el.textContent = 'Diagram error: '+err.message; console.error(err); }
+}
+function wire(el){
+  el._nodes = {}; el._edges = {};
+  el.querySelectorAll('g.node').forEach(g => {
+    const m = (g.id||'').match(NODE_RE); if (!m) return;
+    const key = m[1];
+    (el._nodes[key] = el._nodes[key] || []).push(g);
+    if (PANELS[key]) { g.classList.add('clickable'); g.addEventListener('click', ev => { ev.stopPropagation(); openPanel(key); }); }
+  });
+  el.querySelectorAll('g.cluster').forEach(g => {
+    if (/WORKERS$/.test(g.id||'')) { g.classList.add('clickable'); g.addEventListener('click', ev => { if (ev.target.closest('g.node')) return; ev.stopPropagation(); openPanel('workers'); }); }
+  });
+  el.querySelectorAll('path').forEach(p => {
+    const m = (p.id||'').match(EDGE_RE); if (!m) return;
+    const k = m[1]+'>'+m[2];
+    (el._edges[k] = el._edges[k] || []).push(p);
+    p.classList.add('flowchart-link');
+  });
+}
+async function renderPending(root){ for (const el of root.querySelectorAll('.diagram[data-diagram]')) await renderDiagram(el); }
+
+/* Upload animation on slide 7 */
+const UPLOAD_STEPS = [
+  { nodes:['client','gw','cmd','es'], edges:[['client','gw'],['gw','cmd'],['cmd','es']] },
+  { nodes:['client','s3'], edges:[['client','s3']] },
+  { nodes:['s3','att','es','pub','nats'], edges:[['s3','att'],['att','es'],['es','pub'],['pub','nats']] },
+  { nodes:['nats','proj','rm'], edges:[['nats','proj'],['proj','rm']] },
+  { nodes:['client','gw','qry','rm'], edges:[['client','gw'],['gw','qry'],['qry','rm']] }
+];
+function setStep(n){
+  step = n;
+  const s = slides[cur];
+  const el = s.querySelector('.diagram[data-anim="upload"]');
+  s.querySelectorAll('.steps li').forEach(li => { const k = +li.dataset.step; li.classList.toggle('now', k === n); li.classList.toggle('done', k < n); });
+  if (!el || !el._nodes) return;
+  el.querySelectorAll('.hl').forEach(x => x.classList.remove('hl'));
+  el.classList.toggle('stepping', n > 0);
+  if (n > 0) {
+    const st = UPLOAD_STEPS[n-1];
+    st.nodes.forEach(k => (el._nodes[k]||[]).forEach(g => g.classList.add('hl')));
+    st.edges.forEach(([a,b]) => (el._edges[a+'>'+b]||[]).forEach(p => p.classList.add('hl')));
+  }
+}
+
+/* Presenter window */
+let pw = null;
+const PRESENTER_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Presenter · ToDo Concept</title><style>body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:#0f172a;color:#e2e8f0;padding:22px 28px}#top{display:flex;gap:24px;align-items:baseline;border-bottom:1px solid #334155;padding-bottom:12px}#cur{font-size:26px;font-weight:700;color:#fff}#tgt{color:#93c5fd}#clock{margin-left:auto;font-size:30px;font-variant-numeric:tabular-nums}#sclock{font-variant-numeric:tabular-nums;color:#fbbf24}#notes{font-size:21px;line-height:1.55;margin-top:16px}#notes p{margin:0 0 8px}#next{position:fixed;left:28px;bottom:16px;color:#94a3b8;font-size:15px}#hint{position:fixed;right:28px;bottom:16px;color:#64748b;font-size:13px}.over{color:#f87171!important}</style></head><body><div id="top"><div id="cur"></div><div>target <span id="tgt"></span> · on slide <span id="sclock"></span></div><div id="clock">00:00</div></div><div id="notes"></div><div id="next"></div><div id="hint">← → · keys work here too · R resets the clock</div></body></html>';
+function openPresenter(){
+  if (pw && !pw.closed) { pw.focus(); return; }
+  pw = window.open('', 'todo-presenter', 'width=960,height=720');
+  if (!pw) { alert('Allow pop-ups to open the presenter view.'); return; }
+  pw.document.open(); pw.document.write(PRESENTER_HTML); pw.document.close();
+  pw.document.addEventListener('keydown', handleKey);
+  if (!startedAt) startedAt = Date.now();
+  syncPresenter();
+}
+const fmt = ms => { const t = Math.max(0, Math.floor(ms/1000)); return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'); };
+const parseT = s => { if(!s) return 0; const [m,sec] = s.split(':').map(Number); return (m*60+(sec||0))*1000; };
+function syncPresenter(){
+  if (!pw || pw.closed) return;
+  const d = pw.document, s = slides[cur], n = slides[cur+1];
+  d.getElementById('cur').textContent = (cur+1)+' / '+slides.length+' · '+s.dataset.title + (s.dataset.steps ? '  (step '+step+'/'+s.dataset.steps+')' : '');
+  d.getElementById('tgt').textContent = s.dataset.time || '—';
+  d.getElementById('notes').innerHTML = s.querySelector('.notes') ? s.querySelector('.notes').innerHTML : '';
+  d.getElementById('next').textContent = n ? 'Next: '+n.dataset.title : 'End';
+  tick();
+}
+function tick(){
+  if (!pw || pw.closed) return;
+  const d = pw.document;
+  d.getElementById('clock').textContent = fmt(Date.now() - (startedAt||Date.now()));
+  const sc = d.getElementById('sclock'), el = Date.now() - slideStartedAt;
+  sc.textContent = fmt(el);
+  sc.classList.toggle('over', el > parseT(slides[cur].dataset.time));
+}
+setInterval(tick, 1000);
+
+/* keys */
+function handleKey(e){
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const k = e.key;
+  if (k === 'Escape') { closePanel(); return; }
+  if (['ArrowRight','PageDown',' ','Enter'].includes(k)) { e.preventDefault(); closePanel(); next(); }
+  else if (['ArrowLeft','PageUp','Backspace'].includes(k)) { e.preventDefault(); closePanel(); prev(); }
+  else if (k === 'Home') go(0);
+  else if (k === 'End') go(slides.length-1);
+  else if (k === 's' || k === 'S') toggleNotes();
+  else if (k === 'p' || k === 'P') openPresenter();
+  else if (k === 'r' || k === 'R') { startedAt = Date.now(); slideStartedAt = Date.now(); tick(); }
+  else if (k === 'f' || k === 'F') { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{}); else document.exitFullscreen(); }
+  else if (k === 'm' || k === 'M') { const s = slides[cur]; if (s.classList.contains('arch')) setView(s, s.classList.contains('evo') ? 'mvp' : 'evo'); }
+}
+document.addEventListener('keydown', handleKey);
+
+/* boot */
+(async () => {
+  const start = parseInt((location.hash||'').slice(1),10);
+  cur = (start>0 && start<=slides.length) ? start-1 : 0;
+  slides[cur].classList.add('active');
+  update();
+  if (window.mermaid) {
+    mermaid.initialize({ startOnLoad:false, securityLevel:'strict', theme:'base',
+      flowchart:{ curve:'basis', htmlLabels:true, padding:10, nodeSpacing:34, rankSpacing:36 },
+      sequence:{ useMaxWidth:true, mirrorActors:false },
+      themeVariables:{ fontFamily:'Segoe UI, system-ui, sans-serif', fontSize:'16px',
+        primaryColor:'#ffffff', primaryBorderColor:'#94a3b8', primaryTextColor:'#0f172a',
+        lineColor:'#64748b', clusterBkg:'#f1f5fb', clusterBorder:'#cbd5e1',
+        tertiaryColor:'#f1f5fb', edgeLabelBackground:'#ffffff' } });
+    // Render all diagrams in slides (hidden ones need to be visible for layout).
+    for (const el of document.querySelectorAll('#deck .diagram[data-diagram]')) {
+      const s = el.closest('.slide'); const wasActive = s.classList.contains('active');
+      const evoHidden = el.classList.contains('view-evo') && !s.classList.contains('evo');
+      const mvpHidden = el.classList.contains('view-mvp') && s.classList.contains('evo');
+      s.style.display = 'flex'; s.style.visibility = wasActive ? '' : 'hidden';
+      if (evoHidden || mvpHidden) el.style.display = 'flex';
+      await renderDiagram(el);
+      el.style.display = ''; s.style.display = ''; s.style.visibility = '';
+    }
+    window.__diagramsReady = true;
+  } else {
+    document.querySelectorAll('.diagram').forEach(el => el.textContent = 'Mermaid not bundled: run node tools/build-presentation.mjs');
+  }
+})();
+</script>
+</body>
+</html>
