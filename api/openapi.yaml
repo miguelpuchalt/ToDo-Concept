@@ -1,0 +1,481 @@
+openapi: 3.1.0
+info:
+  title: ToDo Concept API
+  version: 0.1.0
+  summary: CQRS-based ToDo management with asynchronous file attachments.
+  description: |
+    API-first contract for the ToDo Concept system.
+
+    **Conventions**
+    - **Commands** (POST, PATCH, DELETE) are accepted asynchronously and return `202 Accepted`
+      with the resource id and the resulting `version`. State changes become visible on the
+      Query side with eventual consistency (typically milliseconds).
+    - **Queries** (GET) read from Read Models. They return an `ETag` and support
+      `If-None-Match`. A client polling for changes receives `304 Not Modified` while nothing
+      has changed.
+    - `Retry-After` (seconds) is a polling hint on `202` responses and on resources that
+      are still `PENDING`.
+    - Commands accept an optional `Idempotency-Key`. Repeating a request with the same key
+      returns the original response.
+    - Commands that modify a ToDo accept an optional `If-Match: "<version>"` for optimistic
+      concurrency. Without it, the last write wins.
+    - Errors use Problem Details (RFC 9457, `application/problem+json`).
+    - Status enums are **extensible**: clients MUST tolerate unknown values and treat them
+      as "not yet available".
+    - Deleted resources are not returned: they respond with `404`.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+# MVP without authentication (ADR-002): declared explicitly, not forgotten.
+security: []
+
+tags:
+  - name: Todos
+    description: ToDo lifecycle (Commands and Queries).
+  - name: Attachments
+    description: File attachments uploaded directly to object storage via short-lived URLs.
+
+paths:
+  /todos:
+    post:
+      tags: [Todos]
+      operationId: createTodo
+      summary: CreateTodo
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTodoRequest' }
+      responses:
+        '202':
+          $ref: '#/components/responses/TodoAccepted'
+        '400': { $ref: '#/components/responses/BadRequest' }
+    get:
+      tags: [Todos]
+      operationId: listTodos
+      summary: ListTodos
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/TodoStatus' }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque cursor returned as `nextCursor` by the previous page.
+          schema: { type: string }
+      responses:
+        '200':
+          description: A page of ToDos.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TodoPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /todos/{todoId}:
+    parameters:
+      - $ref: '#/components/parameters/TodoId'
+    get:
+      tags: [Todos]
+      operationId: getTodo
+      summary: GetTodo
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The ToDo with a summary of its attachments.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Todo' }
+        '304': { description: Not modified since the given ETag. }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Todos]
+      operationId: updateTodoDetails
+      summary: UpdateTodoDetails
+      description: Edits title and/or description. Rejected with `409` if the ToDo is `COMPLETED`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateTodoDetailsRequest' }
+      responses:
+        '202': { $ref: '#/components/responses/TodoAccepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+    delete:
+      tags: [Todos]
+      operationId: deleteTodo
+      summary: DeleteTodo
+      description: Allowed in any status. Its attachments are deleted asynchronously.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202': { $ref: '#/components/responses/TodoAccepted' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /todos/{todoId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/TodoId'
+    post:
+      tags: [Todos]
+      operationId: completeTodo
+      summary: CompleteTodo
+      description: Freezes the ToDo. Uploads that are already `PENDING` still finish.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '202': { $ref: '#/components/responses/TodoAccepted' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+
+  /todos/{todoId}/reopen:
+    parameters:
+      - $ref: '#/components/parameters/TodoId'
+    post:
+      tags: [Todos]
+      operationId: reopenTodo
+      summary: ReopenTodo
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '202': { $ref: '#/components/responses/TodoAccepted' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+
+  /todos/{todoId}/attachments:
+    parameters:
+      - $ref: '#/components/parameters/TodoId'
+    post:
+      tags: [Attachments]
+      operationId: requestAttachmentUpload
+      summary: RequestAttachmentUpload
+      description: |
+        Registers an attachment in `PENDING` and returns a short-lived upload URL.
+        The client sends the file bytes directly to `upload.url` using `upload.method`
+        and `upload.headers`. The attachment becomes `AVAILABLE` asynchronously once the
+        file has been received. If no file arrives before `upload.expiresAt`, it becomes
+        `FAILED` with reason `EXPIRED`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequestAttachmentUploadRequest' }
+      responses:
+        '202':
+          description: Upload accepted. Send the file to `upload.url`.
+          headers:
+            Location:
+              description: URL of the attachment resource.
+              schema: { type: string, format: uri-reference }
+            Retry-After: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttachmentUploadTicket' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413':
+          description: Declared size exceeds the configured maximum.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /todos/{todoId}/attachments/{attachmentId}:
+    parameters:
+      - $ref: '#/components/parameters/TodoId'
+      - $ref: '#/components/parameters/AttachmentId'
+    get:
+      tags: [Attachments]
+      operationId: getAttachment
+      summary: GetAttachment
+      description: Returns status and, when `AVAILABLE`, a short-lived download URL.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The attachment.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Retry-After: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Attachment' }
+        '304': { description: Not modified since the given ETag. }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Attachments]
+      operationId: deleteAttachment
+      summary: DeleteAttachment
+      description: Rejected with `409` if the ToDo is `COMPLETED`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202': { $ref: '#/components/responses/TodoAccepted' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+components:
+  parameters:
+    TodoId:
+      name: todoId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AttachmentId:
+      name: attachmentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Client-generated unique key. Retries with the same key return the original response.
+      schema: { type: string, maxLength: 128 }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: Expected ToDo `version` (as a quoted ETag) for optimistic concurrency.
+      schema: { type: string }
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      schema: { type: string }
+
+  headers:
+    ETag:
+      description: Opaque version tag of the representation.
+      schema: { type: string }
+    RetryAfter:
+      description: Polling hint in seconds. Present while something is still in progress.
+      schema: { type: integer, minimum: 1 }
+
+  responses:
+    TodoAccepted:
+      description: Command accepted. Changes become visible on the Query side shortly.
+      headers:
+        Location:
+          description: URL of the affected resource.
+          schema: { type: string, format: uri-reference }
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CommandAccepted' }
+    BadRequest:
+      description: Invalid request.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Resource not found (or deleted).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: The Command violates a business rule (e.g. the ToDo is `COMPLETED`).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    PreconditionFailed:
+      description: '`If-Match` does not match the current version.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    TodoStatus:
+      type: string
+      description: Extensible enum. Clients MUST tolerate unknown values.
+      enum: [OPEN, COMPLETED]
+      x-extensible-enum: true
+
+    AttachmentStatus:
+      type: string
+      description: |
+        Extensible enum. Clients MUST tolerate unknown values and treat them as
+        "not yet available" (future states: `UPLOADED`, `SCANNING`).
+      enum: [PENDING, AVAILABLE, FAILED]
+      x-extensible-enum: true
+
+    AttachmentFailureReason:
+      type: string
+      enum: [EXPIRED, REJECTED]
+      x-extensible-enum: true
+
+    CreateTodoRequest:
+      type: object
+      required: [title]
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+
+    UpdateTodoDetailsRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+
+    CommandAccepted:
+      type: object
+      required: [id, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id of the affected resource.
+        version:
+          type: integer
+          minimum: 1
+          description: ToDo version after the Command. The Query side is up to date once it returns a `version` >= this value.
+
+    Todo:
+      type: object
+      required: [id, title, status, attachments, createdAt, updatedAt, version]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/TodoStatus' }
+        attachments:
+          type: array
+          items: { $ref: '#/components/schemas/AttachmentSummary' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 1 }
+
+    TodoSummary:
+      type: object
+      required: [id, title, status, attachmentCount, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        status: { $ref: '#/components/schemas/TodoStatus' }
+        attachmentCount: { type: integer, minimum: 0 }
+        updatedAt: { type: string, format: date-time }
+
+    TodoPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TodoSummary' }
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+
+    RequestAttachmentUploadRequest:
+      type: object
+      required: [fileName, contentType, size]
+      additionalProperties: false
+      properties:
+        fileName: { type: string, minLength: 1, maxLength: 255 }
+        contentType:
+          type: string
+          description: Declared media type. Any type is accepted.
+          examples: [application/pdf, image/png, application/zip]
+        size:
+          type: integer
+          minimum: 1
+          maximum: 104857600
+          description: Declared size in bytes. The upload URL is bound to this size. Maximum is configurable (100 MB in the MVP).
+
+    AttachmentSummary:
+      type: object
+      required: [id, fileName, contentType, size, status]
+      properties:
+        id: { type: string, format: uuid }
+        fileName: { type: string }
+        contentType: { type: string }
+        size: { type: integer }
+        status: { $ref: '#/components/schemas/AttachmentStatus' }
+        failureReason: { $ref: '#/components/schemas/AttachmentFailureReason' }
+
+    Attachment:
+      allOf:
+        - $ref: '#/components/schemas/AttachmentSummary'
+        - type: object
+          required: [todoId, createdAt]
+          properties:
+            todoId: { type: string, format: uuid }
+            createdAt: { type: string, format: date-time }
+            availableAt: { type: string, format: date-time }
+            download:
+              description: Present only when `status` is `AVAILABLE`.
+              $ref: '#/components/schemas/TransferLink'
+
+    AttachmentUploadTicket:
+      type: object
+      required: [attachmentId, status, upload]
+      properties:
+        attachmentId: { type: string, format: uuid }
+        status:
+          $ref: '#/components/schemas/AttachmentStatus'
+        upload:
+          $ref: '#/components/schemas/UploadInstructions'
+
+    UploadInstructions:
+      type: object
+      description: |
+        Opaque, provider-agnostic upload instructions. Future versions may add
+        `parts[]` for clients that opt in to multipart uploads.
+      required: [url, method, expiresAt]
+      properties:
+        url: { type: string, format: uri }
+        method: { type: string, enum: [PUT, POST] }
+        headers:
+          type: object
+          description: Headers the client MUST send with the upload request.
+          additionalProperties: { type: string }
+        expiresAt: { type: string, format: date-time }
+
+    TransferLink:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
+
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details.
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
+        code:
+          type: string
+          description: Machine-readable error code, e.g. `TODO_COMPLETED`, `ATTACHMENT_TOO_LARGE`.
