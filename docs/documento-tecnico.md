@@ -114,7 +114,8 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 **Consecuencias.**
 - La validación de reglas de negocio vive en el lado de los Commands (el Aggregate `Todo`). El lado de las Queries solo refleja el estado.
 - Un Command que viola una regla devuelve `409 Conflict`. Si un cliente reintenta un Command ya aceptado, por ejemplo `CompleteTodo`, recibe la respuesta original gracias a la `Idempotency-Key` (RA2), no un `409`.
-- **Pendiente de confirmar:** qué ocurre con una subida en curso (`PENDING`) cuando el ToDo se completa. Propuesta: la congelación afecta solo a Commands nuevos, y una subida ya aceptada termina y queda `AVAILABLE`.
+- **La congelación no cancela operaciones asíncronas ya aceptadas.** Solo rechaza Commands nuevos que modifiquen el ToDo. Un adjunto en `PENDING` termina su subida y pasa a `AVAILABLE` (o a `FAILED` si caduca) aunque el ToDo haya pasado entretanto a `COMPLETED`.
+  - *Alternativa descartada:* impedir completar un ToDo con adjuntos `PENDING`. Acopla el ciclo de vida del ToDo al de una subida que depende del cliente y de la red, y obligaría al usuario a esperar.
 
 ### ADR-002 · MVP sin autenticación ni propiedad de los ToDos
 
@@ -129,7 +130,7 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 **Consecuencias.**
 - **La autenticación es fácil de añadir.** Se hace en el gateway (validación de JWT) y no toca los servicios.
 - **La autorización no es gratis.** Exige un `ownerId` (y opcionalmente un `tenantId` y roles) en el Aggregate, los Events y los Read Models. Con Event Sourcing, los Events históricos son inmutables y no tienen ese campo, así que se necesitaría *upcasting* o un valor por defecto (por ejemplo, un dueño del sistema).
-- **Pendiente de confirmar:** reservar desde ya un campo opcional `actorId` en el **sobre (envelope) del Event**, no en el dominio. Cuesta poco, da auditoría de quién hizo qué cuando exista autenticación y suaviza la migración.
+- **No se reserva un `actorId` en el envelope de los Events (YAGNI).** En el MVP valdría `null` en todas las acciones. Al ser un metadato opcional del envelope, se puede añadir más adelante sin romper la compatibilidad, junto con la capa de autenticación. Coste asumido: los Events anteriores a ese cambio no registrarán qué actor ejecutó la acción.
 
 ### ADR-003 · Estados del adjunto en el MVP: `PENDING → AVAILABLE | FAILED`, y `DELETED`
 
@@ -147,3 +148,46 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 **Consecuencias.**
 - **Evolución prevista.** Para separar "subido" de "disponible" se introduce `UPLOADED`, y `SCANNING` cuando haya escaneo antivirus.
 - **Cómo evitar que esa evolución rompa a los clientes.** En el contrato, el enum `status` se declara **extensible**: los clientes deben tolerar valores desconocidos y tratarlos como "aún no disponible". Así añadir estados no es un *breaking change*.
+
+### ADR-004 · Subida directa al almacenamiento con Presigned URL
+
+**Contexto.** R4 exige que las subidas no bloqueen nada. S1 fija 100 MB como límite del MVP.
+
+**Decisión.**
+- **Separación entre plano de control y plano de datos.** La API solo gestiona la intención (`RequestAttachmentUpload`) y los metadatos. Los bytes viajan del cliente al almacenamiento de objetos mediante una **Presigned URL** temporal.
+- **Datos que declara el cliente.** `RequestAttachmentUpload` incluye `fileName`, `contentType` y `size`.
+- **Límite de tamaño y caducidad.** El servidor rechaza con `413` las peticiones que superen el límite. La URL va firmada con ese tamaño, así que el almacenamiento rechaza cualquier subida que no coincida. `expiresAt` es corto.
+- **Respuesta.** `202 Accepted` con `attachmentId`, `status: PENDING` y `upload { url, method, headers, expiresAt }`. La `url` es opaca y no revela el proveedor.
+
+**Alternativas descartadas.**
+- *Subida a través de la API:* los bytes atraviesan los servicios. La API se convierte en un cuello de botella y su escalado queda acoplado al tamaño de los archivos.
+- *Protocolo reanudable (tus, con `tusd`):* añade un componente y exige una librería en el cliente; es innecesario con 100 MB.
+
+**Consecuencias.**
+- **Escalado.** La API de Commands responde en milisegundos con independencia de cuántas subidas haya en curso. El ancho de banda lo asume el almacenamiento.
+- **Flujo en dos pasos.** El cliente primero pide la URL y luego sube. El almacenamiento necesita CORS configurado para los clientes web.
+- **La URL es un *bearer token*.** Quien la tenga puede subir hasta que caduque, por eso la vida corta.
+- **Hace falta detectar el fin de la subida** (ADR-005).
+- **Evolución.** Subida multipart con Presigned URLs por parte (`upload.parts[]`) para archivos de más de 100 MB. Para no romper a los clientes existentes, la multipart es **opt-in**: el cliente declara que la soporta en la petición. Un cliente antiguo nunca recibe `parts[]`, solo el error `413` si supera el límite.
+
+### ADR-005 · Fin de subida detectado por notificación del almacenamiento
+
+**Contexto.** R5 exige que el sistema sepa si un archivo se subió bien. Con ADR-004 los bytes no pasan por la API, así que el sistema tiene que enterarse por otra vía.
+
+**Decisión.**
+- **Origen de la señal.** El almacenamiento de objetos publica un Event de objeto creado en el Message Broker. Un Worker idempotente lo traduce a `AttachmentUploaded`, y el adjunto pasa de `PENDING` a `AVAILABLE`.
+- **Clave del objeto.** El sistema la genera al firmar la URL: `todos/{todoId}/attachments/{attachmentId}`. Contiene solo identificadores; el `fileName` original es un metadato y no forma parte de la clave. La clave es interna y no aparece en el contrato.
+- **Barrido de caducidad (RA3).** Un barrido periódico marca como `FAILED (EXPIRED)` los adjuntos `PENDING` cuyo `expiresAt` + margen de gracia ya ha pasado.
+
+**Alternativas descartadas.**
+- *Confirmación del cliente:* si el cliente se desconecta después de subir, el sistema nunca se entera y queda un objeto huérfano.
+- *Ambas vías a la vez:* dos caminos para el mismo hecho; más complejidad y más casos de prueba sin multipart.
+
+**Consecuencias.**
+- **Fuente de verdad.** Es el almacenamiento, no el cliente. La consistencia sigue siendo eventual: el estado cambia cuando el Worker procesa la notificación.
+- **Las notificaciones pueden llegar duplicadas** (entrega *at-least-once*). El Worker es idempotente: si el adjunto ya está `AVAILABLE`, no hace nada.
+- **El Worker valida contra el modelo de escritura**, no contra un Read Model, que podría ir con retraso.
+- **Los objetos huérfanos no desaparecen del todo; se gestionan.** Aparecen si llega un objeto de un adjunto que ya no está `PENDING`: caducado, borrado o con el ToDo borrado. En ese caso el Worker borra el objeto. Como red de seguridad adicional, una regla de ciclo de vida del almacenamiento elimina los objetos sin adjunto válido.
+- **Margen de gracia en el barrido.** La expiración de una Presigned URL se comprueba al **iniciar** la petición. Un PUT empezado justo antes de caducar puede terminar después, y el margen evita marcar `EXPIRED` una subida que en realidad ha llegado bien.
+- **Dependencia del almacenamiento.** Tiene que soportar notificaciones de eventos (S3, MinIO y GCS lo hacen); se concreta en la fase 3.
+- **Evolución con multipart.** Llevará un paso de cierre por parte del cliente (*complete multipart upload*). El almacenamiento emite igualmente la notificación al completarse, así que el Worker no cambia.
