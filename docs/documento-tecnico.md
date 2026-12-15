@@ -257,3 +257,31 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 - **Coste.** Hay que versionar los Events con *upcasting* (ADR-007) y todas las lecturas son eventualmente consistentes (ADR-006).
 - **Borrado (S5).** `TodoDeleted` oculta el recurso en los Read Models y dispara el borrado físico de sus archivos (RA4). Los Events anteriores siguen existiendo.
 - **Evolución: *crypto-shredding*.** Cuando haya usuarios y datos personales, los campos sensibles (`title`, `description`, `fileName`) se cifran con una clave por Aggregate. Para borrar de verdad se destruye esa clave, y el Event Store sigue siendo inmutable.
+
+### ADR-009 · El adjunto es una entidad del Aggregate `Todo` (un stream por ToDo)
+
+**Contexto.** La regla "un ToDo `COMPLETED` está congelado" (ADR-001) afecta a los adjuntos. Los contratos de la fase 1 asumen `subject = todoId` y una `version` única por ToDo.
+
+**Decisión.**
+- **Un stream por ToDo.** `Todo` es el único Aggregate y `Attachment` es una entidad dentro de él.
+- **Contratos.** `subject = todoId` siempre y `aggregateversion` = `version` del contrato REST. Con esto se cierra el matiz provisional de ADR-007.
+- **Dos tipos de Commands:**
+
+| Command | Origen | `OPEN` | `COMPLETED` | Borrado |
+|---|---|---|---|---|
+| `RequestAttachmentUpload`, `DeleteAttachment` y el resto de Commands de usuario | API | Sí | No (`409`) | No (`404`) |
+| `ConfirmAttachmentUpload` (genera `AttachmentUploaded`) | Worker de subidas | Sí | Sí | No: el Worker borra el objeto huérfano (ADR-005) |
+| `ExpireAttachmentUpload` (genera `AttachmentUploadFailed`) | Barrido de caducidad | Sí | Sí | No: no hay nada que caducar |
+
+- **Contención.** Si el Worker choca en versión con una edición del usuario, relee el stream y reintenta. Los streams son cortos y el volumen es modesto (S3).
+
+**Alternativas descartadas.**
+- *`Attachment` como Aggregate propio:* la regla de congelación cruza dos Aggregates y abre una condición de carrera entre `CompleteTodo` y `RequestAttachmentUpload`. El borrado en cascada necesitaría además un Process Manager.
+- *Híbrido (`Todo` registra la petición y `Attachment` gestiona el ciclo de vida):* parte el ciclo de vida de un mismo adjunto en dos streams; demasiada complejidad para el volumen del MVP.
+
+**Consecuencias.**
+- **Las reglas se comprueban de forma atómica** en un único append con la versión esperada.
+- **Un ToDo borrado no acepta más Commands**, tampoco los internos. Solo dejan de registrarse Events en él: los efectos externos continúan.
+- **Borrado en cascada (RA4) sin Process Manager.** `TodoDeleted` dispara un Worker de limpieza que borra físicamente todos los objetos con el prefijo `todos/{todoId}/` (ADR-005). La operación es idempotente y no hace falta un `AttachmentDeleted` por cada adjunto.
+- **Semántica de `AttachmentDeleted`.** Significa borrado *lógico* pedido por el usuario. El borrado físico es un efecto secundario idempotente del Worker de limpieza: si falla, se reintenta y acaba en la Dead Letter Queue, y la regla de ciclo de vida del almacenamiento actúa como red de seguridad.
+- **Límite conocido.** Un ToDo con muchísimos adjuntos tendría un stream largo y más contención. Si llegara a pasar, se migraría a la opción híbrida.

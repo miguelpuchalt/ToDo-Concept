@@ -192,7 +192,10 @@ components:
     AttachmentDeleted:
       name: attachment.deleted.v1
       title: AttachmentDeleted
-      summary: The attachment was deleted (directly or because its ToDo was deleted).
+      summary: |
+        The user deleted the attachment (logical deletion). Physical removal of the file
+        is an idempotent side effect. Deleting a ToDo does not emit this Event per
+        attachment: `todo.deleted.v1` covers all of them.
       payload:
         allOf:
           - $ref: '#/components/schemas/CloudEvent'
