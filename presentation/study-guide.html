@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Defense Prep · ToDo Concept</title>
+<style>
+:root{
+  --bg:#f6f7fb; --card:#ffffff; --ink:#0f172a; --muted:#5b6478; --line:#e3e7ef;
+  --accent:#2357e8; --accent-soft:#e8eefe; --teal:#0f8b7d; --teal-soft:#e3f5f2;
+  --amber:#b86e00; --amber-soft:#fdf2df; --red:#c2410c; --red-soft:#fdeee6;
+  --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;line-height:1.5}
+code{font-family:var(--mono);font-size:.9em;background:#eef1f7;padding:1px 5px;border-radius:5px}
+.layout{display:grid;grid-template-columns:250px 1fr;max-width:1320px;margin:0 auto}
+nav{position:sticky;top:0;height:100vh;padding:28px 18px;border-right:1px solid var(--line);overflow:auto}
+nav .brand{font-weight:800;font-size:18px}
+nav .sub{font-size:12.5px;color:var(--muted);margin-bottom:22px}
+nav a{display:block;padding:7px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:14.5px}
+nav a:hover{background:var(--accent-soft);color:var(--accent)}
+nav .n{display:inline-block;width:22px;color:var(--accent);font-weight:700}
+nav .tip{margin-top:22px;font-size:12.5px;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+main{padding:34px 44px 80px;min-width:0}
+section.block{margin-bottom:56px}
+.kicker{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:4px}
+h1{font-size:40px;margin:0 0 6px;line-height:1.1}
+h2{font-size:28px;margin:0 0 6px}
+.lead{font-size:17px;color:var(--muted);margin:0 0 20px;max-width:900px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.grid{display:grid;gap:14px}
+.g5{grid-template-columns:repeat(5,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:1fr 1fr}
+@media (max-width:1100px){.g5{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:1fr}.layout{grid-template-columns:1fr}nav{position:static;height:auto}}
+.pillar h3{margin:0 0 6px;font-size:16.5px}.pillar p{margin:0;font-size:14.5px;color:#283247}
+.pill-num{display:inline-flex;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;align-items:center;justify-content:center;margin-right:8px;font-size:13px}
+.badge{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);margin-left:6px;vertical-align:middle;white-space:nowrap}
+.badge.teal{background:var(--teal-soft);color:var(--teal)}.badge.amber{background:var(--amber-soft);color:var(--amber)}.badge.red{background:var(--red-soft);color:var(--red)}
+.pitch{font-size:17.5px;line-height:1.65;border-left:4px solid var(--accent);padding:18px 24px}
+.pitch p{margin:0 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font-size:14px;padding:6px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+.phrase{font-style:italic}
+table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.t th,.t td{text-align:left;padding:9px 12px;font-size:14.5px;border-bottom:1px solid var(--line);vertical-align:top}
+.t th{background:#eef1f7;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.t tr:last-child td{border-bottom:none}
+.t td.adr{white-space:nowrap;color:var(--accent);font-weight:700;font-size:13px}
+/* Q&A */
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px;position:sticky;top:0;background:var(--bg);padding:10px 0;z-index:5}
+.toolbar input{flex:1;min-width:220px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-family:inherit}
+.btn{border:1px solid var(--line);background:var(--card);padding:8px 12px;border-radius:10px;cursor:pointer;font-size:14px;font-family:inherit;color:var(--ink)}
+.btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.group-title{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700;margin:26px 0 10px}
+.qa{margin-bottom:12px;padding:0;overflow:hidden}
+.qa .head{display:flex;align-items:baseline;gap:10px;padding:14px 18px 6px}
+.qa .qid{font-family:var(--mono);font-weight:700;color:var(--accent);font-size:14px;flex:none}
+.qa .qt{font-size:18px;font-weight:700}
+.qa .answer{margin:6px 18px 12px;padding:10px 14px;background:var(--accent-soft);border-radius:10px;font-size:16px;line-height:1.55;color:#1b2a55}
+.qa .answer p{margin:0 0 6px}.qa .answer p:last-child{margin:0}
+.qa .answer .label{font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:4px}
+body.quiz .qa .answer:not(.revealed){filter:blur(6px);cursor:pointer;user-select:none}
+body.quiz .qa .answer:not(.revealed)::after{content:"click to reveal"}
+.qa details{border-top:1px solid var(--line)}
+.qa summary{cursor:pointer;padding:9px 18px;font-size:13.5px;color:var(--muted);font-weight:600;list-style:none}
+.qa summary::-webkit-details-marker{display:none}
+.qa summary::before{content:"▸ ";color:var(--accent)}
+.qa details[open] summary::before{content:"▾ "}
+.qa .deep{padding:0 18px 14px 18px}
+.qa .deep ul{margin:0;padding-left:20px}.qa .deep li{font-size:15px;margin:4px 0}
+.qa.hidden{display:none}
+.hl-likely{border-color:var(--amber);box-shadow:0 0 0 3px var(--amber-soft)}
+.footer{color:var(--muted);font-size:13px;margin-top:40px}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <div class="brand">Defense Prep</div>
+  <div class="sub">ToDo Concept · CQRS + EDA</div>
+  <a href="#pitch"><span class="n">1</span>Elevator pitch</a>
+  <a href="#pillars"><span class="n">2</span>Five pillars</a>
+  <a href="#qa"><span class="n">3</span>Q&amp;A (25)</a>
+  <a href="#stack"><span class="n">4</span>Tech stack</a>
+  <a href="#failures"><span class="n">5</span>Failure modes</a>
+  <a href="#decisions"><span class="n">6</span>19 decisions</a>
+  <a href="#scope"><span class="n">7</span>Requirements &amp; assumptions</a>
+  <a href="#evolution"><span class="n">8</span>Evolution triggers</a>
+  <div class="tip"><b>How to answer:</b><br>1. Direct answer (15–20 s)<br>2. Stop, let them dig<br>3. Close with the trade-off<br>4. Name the ADR<br><br><b>Don't know?</b> "I haven't validated that. My hypothesis is X, and I'd check it by Y."</div>
+</nav>
+<main>
+
+<section class="block" id="pitch">
+  <div class="kicker">Read this right before you start</div>
+  <h1>Elevator pitch · 60 seconds</h1>
+  <p class="lead">Say it out loud once. If you forget everything else, this is the story.</p>
+  <div class="card pitch">
+    <p>I designed a ToDo system where file uploads never block anything, and the system always knows where every file is.</p>
+    <p>The key move is <b>separating the control plane from the data plane</b>. Our API only handles intent: it records the request as an Event and hands out a short-lived presigned URL. The bytes go straight to S3-compatible storage.</p>
+    <p>Storage then tells us the file arrived. A worker records that as an Event, and the read side updates. So <b>storage, not the client, is the source of truth</b>.</p>
+    <p>The write side uses <b>Event Sourcing on PostgreSQL</b>. The store doubles as our outbox. Events travel as <b>CloudEvents over NATS JetStream</b>, to idempotent consumers with a dead letter queue.</p>
+    <p>And it's <b>one codebase in three roles</b>, so reads and writes scale independently without microservice overhead.</p>
+    <p>New features, like virus scanning or AI enrichment, are just new consumers. The core doesn't change.</p>
+  </div>
+</section>
+
+<section class="block" id="pillars">
+  <div class="kicker">Cheat sheet</div>
+  <h2>Five pillars</h2>
+  <div class="grid g5" style="margin:14px 0 18px">
+    <div class="card pillar"><h3><span class="pill-num">1</span>Presigned URLs</h3><p>Bytes bypass our services: non-blocking by design.</p><span class="badge">ADR-004</span></div>
+    <div class="card pillar"><h3><span class="pill-num">2</span>Storage notifications</h3><p>Storage is the source of truth for "the file arrived"; the sweeper reconciles.</p><span class="badge">ADR-005</span></div>
+    <div class="card pillar"><h3><span class="pill-num">3</span>Event Sourcing on PostgreSQL</h3><p>One stream per ToDo; the store is the outbox; open source.</p><span class="badge">ADR-008·009·014</span></div>
+    <div class="card pillar"><h3><span class="pill-num">4</span>CloudEvents over NATS</h3><p>Standard envelope, at-least-once, idempotent consumers, DLQ.</p><span class="badge">ADR-007·012·013</span></div>
+    <div class="card pillar"><h3><span class="pill-num">5</span>One image, three roles</h3><p>Real CQRS scaling without the microservice tax.</p><span class="badge">ADR-010</span></div>
+  </div>
+  <div class="grid g2">
+    <div class="card">
+      <h3 style="margin:0 0 10px;font-size:16px">Numbers to remember</h3>
+      <div class="chips">
+        <span class="chip"><b>100 MB</b> max file (MVP)</span>
+        <span class="chip"><b>202 + version</b> on every Command</span>
+        <span class="chip"><code>MaxDeliver = 5</code> → DLQ</span>
+        <span class="chip"><b>3</b> roles</span>
+        <span class="chip"><b>9</b> Events</span>
+        <span class="chip"><b>19</b> ADRs</span>
+        <span class="chip"><b>4</b> attachment states</span>
+        <span class="chip"><b>29:45</b> talk</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 10px;font-size:16px">Phrases to reuse</h3>
+      <div class="chips">
+        <span class="chip phrase">"Non-blocking by design, not by tuning."</span>
+        <span class="chip phrase">"Exactly-once delivery doesn't exist. Exactly-once effect does."</span>
+        <span class="chip phrase">"Orphans aren't prevented, they're handled."</span>
+        <span class="chip phrase">"New capabilities are new consumers."</span>
+        <span class="chip phrase">"The contract is the S3 API, not a product."</span>
+        <span class="chip phrase">"The Event Store is our outbox."</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="qa">
+  <div class="kicker">15 minutes of discussion</div>
+  <h2>Questions to defend</h2>
+  <p class="lead">Same numbering as the Defense slide. Amber cards are the most likely. Use <b>Quiz mode</b> to hide the answers and test yourself.</p>
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Search questions and answers… (e.g. kafka, orphan, gdpr)">
+    <button class="btn" id="quiz">Quiz mode</button>
+    <button class="btn" id="expand">Expand all deep dives</button>
+  </div>
+  <div id="qa-list"></div>
+</section>
+
+<section class="block" id="stack">
+  <div class="kicker">Technology</div>
+  <h2>Tech stack at a glance</h2>
+  <p class="lead">Criteria: open source, cloud-native, operable by a small team, replaceable behind a standard interface.</p>
+  <table class="t">
+    <tr><th>Responsibility</th><th>MVP</th><th>Production / evolution</th><th>Rejected, and why</th><th>ADR</th></tr>
+    <tr><td><b>Message Broker</b></td><td>NATS JetStream</td><td>3-node NATS cluster on Kubernetes</td><td><b>Kafka:</b> heavy for this volume · <b>RabbitMQ:</b> replay less natural · <b>Cloud queues:</b> lock-in, no local/on-prem</td><td class="adr">013</td></tr>
+    <tr><td><b>Event Store</b></td><td>PostgreSQL (append-only table)</td><td>Managed PostgreSQL or CloudNativePG</td><td><b>KurrentDB:</b> license not OSI open source · <b>NATS as store:</b> retention owns history · <b>MongoDB:</b> second DB tech</td><td class="adr">014</td></tr>
+    <tr><td><b>Read Models</b></td><td>PostgreSQL (separate database)</td><td>+ OpenSearch / pgvector projections</td><td><b>Redis, MongoDB:</b> no gain, more tech</td><td class="adr">014</td></tr>
+    <tr><td><b>Object Storage</b></td><td>S3 API · RustFS locally</td><td>AWS S3 (cloud) or Ceph RGW (on-prem)</td><td><b>MinIO CE:</b> archived 2026, no images, unpatched CVEs · <b>Garage:</b> no bucket notifications confirmed · <b>SeaweedFS:</b> filer-level notifications only</td><td class="adr">015</td></tr>
+    <tr><td><b>API Gateway</b></td><td>Traefik</td><td>Traefik + Kubernetes Gateway API, JWT middleware</td><td><b>NGINX:</b> static config · <b>Envoy Gateway:</b> more than needed · <b>Kong:</b> more moving parts</td><td class="adr">016</td></tr>
+    <tr><td><b>Observability</b></td><td>OpenTelemetry + Grafana LGTM</td><td>Same stack, in cluster</td><td><b>Jaeger + ELK:</b> more pieces · <b>Datadog:</b> cost, lock-in</td><td class="adr">017</td></tr>
+    <tr><td><b>Deployment</b></td><td>Docker Compose</td><td>Kubernetes + Helm + KEDA (+ Argo CD)</td><td><b>K8s on day one:</b> friction · <b>Serverless:</b> long-running consumers, lock-in</td><td class="adr">018</td></tr>
+    <tr><td><b>Identity</b> (later)</td><td>—</td><td>Keycloak (OIDC)</td><td><b>Auth0 / Entra ID:</b> SaaS</td><td class="adr">002</td></tr>
+    <tr><td><b>Language</b></td><td>TypeScript + Fastify</td><td>Python for the AI worker</td><td><b>Go:</b> more boilerplate · <b>Kotlin, .NET + Marten:</b> more ceremony · <b>Python:</b> weaker contract typing</td><td class="adr">019</td></tr>
+  </table>
+</section>
+
+<section class="block" id="failures">
+  <div class="kicker">Reliability</div>
+  <h2>Failure modes</h2>
+  <p class="lead">Common policy: idempotent consumers, retries with backoff, <code>MaxDeliver = 5</code>, then Dead Letter Queue with an alert.</p>
+  <table class="t">
+    <tr><th>Failure</th><th>Effect</th><th>Mitigation</th></tr>
+    <tr><td><b>NATS down</b></td><td>Commands work; read models lag</td><td>Publisher resumes from checkpoint; Ingress returns 5xx so storage retries the webhook</td></tr>
+    <tr><td><b>Event Store down</b></td><td>Commands return 503; Queries keep working</td><td>Reads and writes are isolated (CQRS)</td></tr>
+    <tr><td><b>Publisher crashes before checkpoint</b></td><td>Duplicate Events in NATS</td><td><code>Nats-Msg-Id</code> = CloudEvent <code>id</code> + idempotent consumers</td></tr>
+    <tr><td><b>Duplicate storage notification</b></td><td>Double confirmation</td><td>Aggregate ignores it if already <code>AVAILABLE</code></td></tr>
+    <tr><td><b>Lost storage notification</b></td><td>Stuck in <code>PENDING</code></td><td>Sweeper checks with <code>HEAD</code> before expiring</td></tr>
+    <tr><td><b>Out-of-order Events</b></td><td>Inconsistent read model</td><td>Apply only version N+1; lower = ignore, higher = <code>nak</code> with delay</td></tr>
+    <tr><td><b>Poison message</b></td><td>Endless retries</td><td>5 deliveries → DLQ with error → alert → fix → replay</td></tr>
+    <tr><td><b>Worker vs user version conflict</b></td><td>Append rejected</td><td>Worker re-reads and retries; user gets 412 only with <code>If-Match</code></td></tr>
+    <tr><td><b>Corrupt or new read model</b></td><td>—</td><td>Replay from the Event Store (not NATS: limited retention)</td></tr>
+    <tr><td><b>Late or orphan upload</b></td><td>Bytes without a valid attachment</td><td>Worker deletes the object; bucket lifecycle rule as safety net</td></tr>
+  </table>
+</section>
+
+<section class="block" id="decisions">
+  <div class="kicker">Architecture Decision Records</div>
+  <h2>19 decisions in one line each</h2>
+  <table class="t">
+    <tr><th>ADR</th><th>Decision</th><th>Main rejected alternative</th></tr>
+    <tr><td class="adr">001</td><td>ToDo lifecycle <code>OPEN ⇄ COMPLETED</code>; COMPLETED is frozen (409); uploads in flight still finish</td><td>Boolean <code>completed</code> (can't evolve)</td></tr>
+    <tr><td class="adr">002</td><td>No authentication or ownership in the MVP (internal tool); no reserved <code>actorid</code> (YAGNI)</td><td>Owner per ToDo / multi-tenant from day one</td></tr>
+    <tr><td class="adr">003</td><td>Attachment states <code>PENDING → AVAILABLE | FAILED</code> (+ reason); extensible enum</td><td><code>UPLOADED</code> / <code>SCANNING</code> now</td></tr>
+    <tr><td class="adr">004</td><td>Direct upload with a Presigned URL bound to the declared size; multipart later, opt-in</td><td>Upload through the API; tus</td></tr>
+    <tr><td class="adr">005</td><td>Upload completion detected by storage notification; key <code>todos/{todoId}/attachments/{attachmentId}</code>; sweeper with grace period</td><td>Client confirmation endpoint</td></tr>
+    <tr><td class="adr">006</td><td>Client learns state by polling with <code>Retry-After</code> + <code>ETag</code>; 202 returns <code>version</code></td><td>SSE / WebSocket in the MVP</td></tr>
+    <tr><td class="adr">007</td><td>CloudEvents 1.0 envelope; major version in <code>type</code>; extensions <code>aggregateversion</code>, <code>traceparent</code></td><td>Custom envelope; broker headers only</td></tr>
+    <tr><td class="adr">008</td><td>Event Sourcing with a dedicated Event Store; the store is the outbox</td><td>State + Transactional Outbox</td></tr>
+    <tr><td class="adr">009</td><td>Attachment is an entity inside the <code>Todo</code> aggregate (one stream per ToDo); internal Commands</td><td>Attachment as its own aggregate</td></tr>
+    <tr><td class="adr">010</td><td>One image, three roles: <code>command-api</code>, <code>query-api</code>, <code>worker</code></td><td>Modular monolith; microservices day one</td></tr>
+    <tr><td class="adr">011</td><td>Diagrams as code in Mermaid, single source synced by a script</td><td>Hand-drawn SVG; Structurizr / D2</td></tr>
+    <tr><td class="adr">012</td><td>Retries with backoff, <code>MaxDeliver = 5</code>, DLQ, idempotent consumers, version ordering</td><td>Infinite retries; drop after N</td></tr>
+    <tr><td class="adr">013</td><td>NATS JetStream as Message Broker</td><td>Kafka; RabbitMQ</td></tr>
+    <tr><td class="adr">014</td><td>PostgreSQL for Event Store and read models; advisory lock on appends</td><td>KurrentDB</td></tr>
+    <tr><td class="adr">015</td><td>S3 API as the contract; webhook notifications; RustFS local, S3 / Ceph production</td><td>MinIO CE</td></tr>
+    <tr><td class="adr">016</td><td>Traefik as API Gateway</td><td>NGINX; Envoy Gateway; Kong</td></tr>
+    <tr><td class="adr">017</td><td>OpenTelemetry + Grafana, Loki, Tempo, Prometheus/Mimir</td><td>Jaeger + ELK; Datadog</td></tr>
+    <tr><td class="adr">018</td><td>Docker Compose for the MVP; Kubernetes + Helm + KEDA in production</td><td>K8s from day one; serverless</td></tr>
+    <tr><td class="adr">019</td><td>TypeScript + Fastify; minimal in-house Event Sourcing</td><td>Go; Kotlin/Spring; .NET + Marten</td></tr>
+  </table>
+</section>
+
+<section class="block" id="scope">
+  <div class="kicker">Scope</div>
+  <h2>Requirements &amp; assumptions</h2>
+  <div class="grid g3">
+    <div class="card"><h3 style="margin:0 0 8px;font-size:16px">Given <span class="badge">R1–R5</span></h3>
+      <table class="t" style="border:none"><tr><td>R1</td><td>Create, retrieve, delete ToDos</td></tr><tr><td>R2</td><td>Attach files of any type</td></tr><tr><td>R3</td><td>API-first</td></tr><tr><td>R4</td><td>Uploads never block</td></tr><tr><td>R5</td><td>Know if uploaded, where, and which ToDo</td></tr></table></div>
+    <div class="card"><h3 style="margin:0 0 8px;font-size:16px">Added <span class="badge teal">RA1–RA7</span></h3>
+      <table class="t" style="border:none"><tr><td>RA1</td><td>Visible eventual consistency (202 + status)</td></tr><tr><td>RA2</td><td>Idempotency (API + consumers)</td></tr><tr><td>RA3</td><td>Orphan uploads expire</td></tr><tr><td>RA4</td><td>Async cascade delete</td></tr><tr><td>RA5</td><td>Private storage, short-lived URLs</td></tr><tr><td>RA6</td><td>End-to-end tracing</td></tr><tr><td>RA7</td><td>Complete / reopen lifecycle</td></tr></table></div>
+    <div class="card"><h3 style="margin:0 0 8px;font-size:16px">Assumed <span class="badge amber">S1–S5</span></h3>
+      <table class="t" style="border:none"><tr><td>S1</td><td>100 MB per file (configurable)</td></tr><tr><td>S2</td><td>Ordering only within one ToDo</td></tr><tr><td>S3</td><td>Modest volume</td></tr><tr><td>S4</td><td>Internal tool, trusted network, no auth</td></tr><tr><td>S5</td><td>No right-to-erasure in the MVP (accepted risk)</td></tr></table></div>
+  </div>
+</section>
+
+<section class="block" id="evolution">
+  <div class="kicker">Evolution</div>
+  <h2>What changes, and when</h2>
+  <p class="lead">Driven by triggers, not a calendar. Almost everything is a new consumer of existing Events.</p>
+  <table class="t">
+    <tr><th>Evolution</th><th>Trigger</th><th>How it fits</th></tr>
+    <tr><td><b>Auth, ownership, multi-tenant</b></td><td>External users or several dealerships</td><td>Keycloak + JWT at the gateway; <code>ownerId</code>/<code>tenantid</code>; <code>actorid</code> in the envelope</td></tr>
+    <tr><td><b>Multipart upload</b></td><td>Files &gt; 100 MB</td><td><code>upload.parts[]</code>, opt-in; worker unchanged</td></tr>
+    <tr><td><b>Antivirus scanning</b></td><td>Third-party or shared files</td><td><code>UPLOADED → SCANNING → AVAILABLE</code> with ClamAV; extensible enum</td></tr>
+    <tr><td><b>Real time</b></td><td>Collaborative UI</td><td>SSE endpoint in <code>query-api</code></td></tr>
+    <tr><td><b>Integrations</b></td><td>DMS, CRM</td><td>Webhook dispatcher, HMAC-signed, retries + DLQ</td></tr>
+    <tr><td><b>AI enrichment</b></td><td>Classify and summarise documents</td><td>Consumer of <code>attachment.uploaded.v1</code> → OCR + LLM → <code>attachment.enriched.v1</code>; Python worker</td></tr>
+    <tr><td><b>Search</b></td><td>Many ToDos, text or semantic search</td><td>OpenSearch / pgvector projection built by replay</td></tr>
+    <tr><td><b>Scale</b></td><td>Sustained consumer lag</td><td>Split the worker role; KEDA; read replicas; <code>xid8</code> ordering</td></tr>
+    <tr><td><b>Real erasure (GDPR)</b></td><td>Personal data</td><td>Crypto-shredding: key per aggregate</td></tr>
+    <tr><td><b>Microservices</b></td><td>Independent teams per domain</td><td>Extract roles; boundaries already exist</td></tr>
+  </table>
+  <p class="footer">Full rationale: docs/documento-tecnico.md · Presentation: presentation/index.html</p>
+</section>
+
+</main>
+</div>
+
+<script>
+const QA = [{"id":"Q1","group":"Consistency","title":"What does the user see right after a Command?","adr":"ADR-006","answer":"<p>A 202 Accepted with the resource id and the new version number. The UI can update optimistically right away. The read side catches up in milliseconds, and the client knows it's in sync when a GET returns that version or higher.</p>","deep":"<ul><li>This is read-your-writes on top of eventual consistency. The <code>version</code> in the 202 is the aggregate version after the Command.</li><li>The client polls with <code>If-None-Match</code>, so waiting costs mostly <code>304</code>s.</li><li>Alternative I rejected: making the Command wait until the projection is updated. That couples write latency to the read side and breaks the CQRS separation.</li><li><b>Trade-off:</b> clients must understand <code>202</code> + <code>version</code>. In exchange, nothing blocks.</li></ul>"},{"id":"Q2","group":"Consistency","title":"Why 202, even for create?","adr":"ADR-006 (and RA1)","answer":"<p>One rule for every Command. With Event Sourcing the write is durable when we answer, but the read model may not have it yet. A 201 would suggest you can GET it immediately, and you might get a 404. 202 is honest.</p>","deep":"<ul><li>The <code>Location</code> header still points to the new resource, and the body has <code>id</code> + <code>version</code>.</li><li>Consistent semantics mean simpler client code: no special case for create.</li><li>If someone pushes back: \"201 is defensible too, since the write is durable. I chose consistency of the contract over HTTP purity.\"</li></ul>"},{"id":"Q3","group":"Consistency","title":"What if a projection lags?","adr":"ADR-012, ADR-014, ADR-017","answer":"<p>Reads become stale, but they stay correct, and nothing is lost: the Events are safe in the store. We measure projection lag and alert on it. The fix is to scale the projector, or replay if it's broken.</p>","deep":"<ul><li>Metrics: publisher lag (store head − checkpoint) and projection lag (JetStream pending per consumer).</li><li>Projections are idempotent and version-ordered, so scaling or restarting is safe.</li><li>A broken read model is dropped and rebuilt by replaying the Event Store, not NATS, because NATS retention is limited.</li></ul>"},{"id":"Q4","group":"Reliability","title":"Duplicates and idempotency?","adr":"ADR-007, ADR-012","answer":"<p>I assume at-least-once on every hop: the publisher, storage notifications, NATS. So I dedupe at three levels: NATS on the message id, projectors on the aggregate version, and the aggregate on its own state. Exactly-once delivery doesn't exist, but exactly-once effect does.</p>","deep":"<ul><li><b>Level 1:</b> <code>Nats-Msg-Id</code> = CloudEvent <code>id</code> → JetStream drops duplicates within its window.</li><li><b>Level 2:</b> the projector applies only <code>aggregateversion = current + 1</code>. Lower or equal → ignore.</li><li><b>Level 3:</b> <code>ConfirmAttachmentUpload</code> on an attachment that is already <code>AVAILABLE</code> is a no-op.</li><li><b>API level:</b> <code>Idempotency-Key</code> returns the original response on retries.</li><li>Projector updates row + checkpoint in <b>one transaction</b>.</li></ul>"},{"id":"Q5","group":"Reliability","title":"What happens with a poison message?","adr":"ADR-012, ADR-013","answer":"<p>We retry with exponential backoff, five times. Then the message goes to a dead letter queue, with the error attached, and an alert fires. We fix the cause and replay it. It never blocks the consumer forever, and it's never dropped silently.</p>","deep":"<ul><li>JetStream has no native DLQ. After <code>MaxDeliver</code>, the consumer republishes to <code>dlq.&lt;consumer&gt;</code> with original headers + error. JetStream's max-deliveries advisory can also trigger it.</li><li>Replay is safe because every consumer is idempotent.</li><li>Rejected: infinite retries (blocks the stream) and drop-after-N (silent data loss).</li></ul>"},{"id":"Q6","group":"Reliability","title":"What if NATS goes down?","adr":"ADR-008, ADR-013","answer":"<p>Commands keep working, because they only need the Event Store. Events just wait there. When NATS comes back, the publisher resumes from its checkpoint. Meanwhile, reads are stale, and storage webhooks get a 5xx, so storage retries them.</p>","deep":"<ul><li>This is a direct benefit of \"the Event Store is the outbox\": no lost Events, no dual write.</li><li>The Storage Events Ingress only acks a webhook <b>after</b> persisting it in NATS.</li><li>Production: a 3-node JetStream cluster with replicated streams.</li></ul>"},{"id":"Q7","group":"Reliability","title":"What if a storage notification is lost?","adr":"ADR-005, ADR-015","answer":"<p>The sweeper catches it. Before it expires a pending attachment, it checks storage with a HEAD request. If the file is there, it confirms the upload instead of failing it. The system heals itself.</p>","deep":"<ul><li>Expiry runs at <code>expiresAt</code> + a grace period, because URL expiry is checked when the PUT <i>starts</i>, so a PUT can finish after <code>expiresAt</code>.</li><li>This also covers the risk that RustFS notifications don't work locally: worst case, detection is slower, never wrong.</li></ul>"},{"id":"Q8","group":"Files","title":"Orphan uploads?","adr":"ADR-005, ADR-009","answer":"<p>Three cases. Never uploaded: the sweeper expires it to FAILED. Uploaded too late, after expiry or after the ToDo was deleted: the upload worker deletes the object. Anything we still miss: a lifecycle rule on the bucket cleans it up.</p>","deep":"<ul><li>We don't claim orphans can't happen. We claim they are <b>handled</b>.</li><li>The worker validates against the write model, not a read model, so lag can't cause a false orphan.</li></ul>"},{"id":"Q9","group":"Files","title":"Deleting a ToDo with attachments?","adr":"ADR-005, ADR-009","answer":"<p>TodoDeleted hides it from the read side immediately. Then a cleanup worker deletes everything under the prefix todos/{id}/. One idempotent operation, so no saga is needed. Uploads that arrive later are cleaned as orphans.</p>","deep":"<ul><li>The object key <code>todos/{todoId}/attachments/{attachmentId}</code> was designed for this: cascade = prefix delete.</li><li>A deleted ToDo rejects every Command, including internal ones.</li><li><code>AttachmentDeleted</code> is only for a user deleting one attachment (logical delete). Physical deletion is a side effect.</li></ul>"},{"id":"Q10","group":"Files","title":"Files over 100 MB?","adr":"ADR-004","answer":"<p>S3 multipart upload with presigned URLs per part. It's opt-in: the client declares it supports multipart, so old clients never break. Storage still emits 'object created' at the end, so the worker doesn't change.</p>","deep":"<ul><li>Contract: <code>upload.parts[]</code> + a completion step, only for clients that opt in. Old clients get a <code>413</code> above the limit.</li><li>tus (resumable) is the alternative for very bad networks; it costs an extra server and client library.</li></ul>"},{"id":"Q11","group":"Files","title":"Can a presigned URL be abused?","adr":"ADR-004, ADR-003","answer":"<p>It's a bearer token, so I keep it narrow: short expiry, one object key, one method, and the exact declared size. It can't list the bucket or touch other objects. Later, authentication decides who gets a URL, and virus scanning decides when a file becomes available.</p>","deep":"<ul><li>The bucket is private; downloads also use short-lived URLs.</li><li>Keys contain ids only, never user file names.</li><li>If a URL leaks, the worst case is one upload into one pre-registered slot before expiry.</li></ul>"},{"id":"Q12","group":"Security","title":"No auth? What does adding it cost?","adr":"ADR-002, ADR-007","answer":"<p>I assumed an internal tool on a trusted network, and I documented it. Authentication is cheap: a JWT check in the gateway, no service changes. Authorisation is the real cost: an owner in the aggregate, the Events and the read models, plus a default owner for old Events. I wrote that down instead of pretending it's free.</p>","deep":"<ul><li>Keycloak (OIDC) + Traefik JWT middleware.</li><li><code>ownerId</code> / <code>tenantid</code> in the domain; <code>actorid</code> in the CloudEvent envelope (lowercase: CloudEvents naming rules).</li><li>Old Events: upcasting or a \"system\" owner.</li><li>I deliberately did not add an always-null <code>actorid</code> now (YAGNI): it's an optional envelope field, so adding it later is backward compatible.</li></ul>"},{"id":"Q13","group":"Security","title":"GDPR in an append-only store?","adr":"ADR-008, S5","answer":"<p>For the MVP I assumed no erasure requirement, and files, the biggest risk, are physically deleted. But free text can contain personal data, so I accepted that risk explicitly. The evolution is crypto-shredding: encrypt personal fields with a key per ToDo, and delete the key to forget. The store stays immutable.</p>","deep":"<ul><li>Fields to encrypt: <code>title</code>, <code>description</code>, <code>fileName</code>.</li><li>Alternative: deleting the whole stream. It works, but it breaks the immutability guarantee and complicates replays.</li></ul>"},{"id":"Q14","group":"Choices","title":"Why NATS and not Kafka?","adr":"ADR-013","answer":"<p>Kafka is great at massive throughput and stream processing, but it's operationally heavy, and our volume is modest. NATS JetStream gives me durable consumers, acks, replay and subject-based routing in one small binary, with a KEDA scaler. The ordering I need is per ToDo, and the aggregate version already guarantees it.</p>","deep":"<ul><li>Subjects <code>todo.events.&lt;type&gt;</code> → route by Event type without opening the payload.</li><li>If we ever needed Kafka-scale throughput, the publisher and consumer transport change. The domain, the Events and the contract don't.</li><li>RabbitMQ: mature queues, but replay (Streams) is less natural.</li><li>It also matches your stack. That's a bonus, not my reason.</li></ul>"},{"id":"Q15","group":"Choices","title":"Why Event Sourcing? And when wouldn't you use it?","adr":"ADR-008","answer":"<p>Four reasons: a full audit trail, projections I can rebuild or add by replaying, no dual-write problem, and natural optimistic concurrency. I wouldn't use it for plain CRUD where history has no value, for heavy ad-hoc queries on the write side, or under strict erasure rules without crypto-shredding.</p>","deep":"<ul><li>Costs I accept: Event versioning and upcasting, eventual consistency on all reads, a learning curve.</li><li>Read side is plain tables: Event Sourcing only where it pays off.</li><li>No snapshots: ToDo streams are short.</li></ul>"},{"id":"Q16","group":"Choices","title":"Why PostgreSQL and not KurrentDB?","adr":"ADR-014","answer":"<p>The brief asks for open source, and KurrentDB's current license isn't OSI-approved. PostgreSQL gives me one database technology for both sides, managed in every cloud, and the team already knows it. Optimistic concurrency is just a unique constraint on stream and version.</p>","deep":"<ul><li>Known hard part: a <code>bigserial</code> is assigned at insert, not commit, so a reader can skip a slow transaction. MVP fix: serialise appends with an advisory lock. Next step: <code>xid8</code> ordering.</li><li>Upgrade paths if the custom layer grows: Emmett (TypeScript) or Marten (.NET) on PostgreSQL.</li></ul>"},{"id":"Q17","group":"Choices","title":"Why not MinIO?","adr":"ADR-015","answer":"<p>MinIO was the default for years, but its community edition went into maintenance mode in December 2025 and was archived in 2026: no official images, and CVEs without fixes. I wouldn't start a new system on that. And because my contract is the S3 API, the product is a configuration choice anyway.</p>","deep":"<ul><li>MVP: RustFS (Apache 2.0, S3-compatible). Production: AWS S3, or Ceph RGW on-prem.</li><li>Garage: no confirmed bucket notifications. SeaweedFS: notifications at filer level only.</li><li>Notifications come in by HTTP webhook, the most portable mechanism across providers.</li></ul>"},{"id":"Q18","group":"Choices","title":"Why polling and not WebSockets?","adr":"ADR-006","answer":"<p>The flow is one-way, server to client, so WebSockets add nothing. Polling is stateless, cheap with ETags and 304s, and fully described in OpenAPI. The upgrade path is server-sent events, added as a new endpoint without breaking anything.</p>","deep":"<ul><li><code>Retry-After</code> hints the interval. Technically HTTP defines it for 503/429/3xx; on a 202 it's a common, documented convention for long-running operations.</li><li>Webhooks are for server-to-server integrations, not browsers. Also planned.</li></ul>"},{"id":"Q19","group":"Choices","title":"Why not microservices?","adr":"ADR-010","answer":"<p>I wanted the real CQRS benefits, meaning reads and writes that scale and fail independently, without paying the microservice tax on day one. So it's one image deployed in three roles. Database permissions enforce the boundaries, and extracting services later is mechanical.</p>","deep":"<ul><li>Roles: <code>command-api</code> (Event Store only), <code>query-api</code> (read models only), <code>worker</code>.</li><li>A single-process modular monolith was rejected: reads and writes would scale and fail together.</li><li>Risk: shared code creeping across roles. Mitigation: separate modules + DB grants.</li></ul>"},{"id":"Q20","group":"Scale & process","title":"How does it scale 100×?","adr":"ADR-010, ADR-013, ADR-014, ADR-018","answer":"<p>The hardest part already scales: file bytes never touch our services. The APIs are stateless, so I scale them out. Workers scale on JetStream lag with KEDA. Reads get replicas or a search projection. The one thing to rework is the publisher's ordering, and I know how.</p>","deep":"<ul><li>Publisher: from advisory-lock serialisation to <code>xid8</code> (transaction id) ordering, or partitioning by stream.</li><li>Split the worker role; leader election for publisher and sweeper.</li><li>CDN in front of downloads. NATS cluster with replicated streams.</li></ul>"},{"id":"Q21","group":"Scale & process","title":"How do you test it?","adr":"Section 5, ADR-012","answer":"<p>In layers. The contracts are linted in CI. The aggregate gets given-Events, when-Command, then-Events tests. Every consumer gets an idempotency test that replays duplicates. And integration tests run against real PostgreSQL, NATS and RustFS in containers.</p>","deep":"<ul><li>Lint: Redocly (OpenAPI), AsyncAPI CLI. Both already pass.</li><li>Integration: Testcontainers.</li><li>Failure tests: kill NATS mid-flow, drop a storage notification, send a poison message → assert DLQ.</li><li>Later: consumer-driven contract tests between teams.</li></ul>"},{"id":"Q22","group":"Scale & process","title":"How do you version Events?","adr":"ADR-007","answer":"<p>The major version lives in the type, like todo.created.v1. Additive changes keep the same type, and consumers ignore unknown fields. A breaking change gets a new type, old Events are upcast on read, and both versions are published during the migration.</p>","deep":"<ul><li>Visible for routing: the type is part of the NATS subject.</li><li><code>dataschema</code> + Schema Registry when more teams consume the Events.</li><li>Events in the store are immutable: you never rewrite history, you translate it.</li></ul>"},{"id":"B1","group":"Bonus · likely, not on the slide","title":"What would you do differently with more time?","adr":"","answer":"<p>Three things: validate RustFS notifications end to end, add consumer-driven contract tests, and build the authorisation model, because that's the change that touches the most layers.</p>","deep":""},{"id":"B2","group":"Bonus · likely, not on the slide","title":"What's the biggest risk in this design?","adr":"","answer":"<p>Operational complexity for a small team: Event Sourcing, a broker and asynchronous workers are more moving parts than a CRUD app. I contain it with one image, one database technology, idempotent consumers and strong observability from day one.</p>","deep":""},{"id":"B3","group":"Bonus · likely, not on the slide","title":"Where would AI fit, beyond enrichment?","adr":"","answer":"<p>Anything that reacts to Events: classifying documents, extracting fields, suggesting next tasks. The pattern is always the same: a new consumer, results published as new Events, treated as suggestions, never as truth. Personal data and cost are controlled at that consumer.</p>","deep":""}];
+const LIKELY = ['Q12','Q14','Q16','Q1','Q4','Q9'];
+const list = document.getElementById('qa-list');
+let lastGroup = null, html = '';
+for (const q of QA) {
+  if (q.group !== lastGroup) { html += '<div class="group-title">'+q.group+'</div>'; lastGroup = q.group; }
+  const likely = LIKELY.includes(q.id);
+  html += '<div class="card qa'+(likely?' hl-likely':'')+'" data-text="'+(q.title+' '+q.answer+' '+q.deep).replace(/<[^>]+>/g,' ').replace(/"/g,'').toLowerCase()+'">'
+    + '<div class="head"><span class="qid">'+q.id+'</span><span class="qt">'+q.title+'</span>'+(likely?'<span class="badge amber">likely</span>':'')+(q.adr?'<span class="badge">'+q.adr+'</span>':'')+'</div>'
+    + '<div class="answer"><div class="label">Direct answer</div>'+q.answer+'</div>'
+    + (q.deep ? '<details><summary>Deep dive · trade-off</summary><div class="deep">'+q.deep+'</div></details>' : '')
+    + '</div>';
+}
+list.innerHTML = html;
+document.getElementById('search').addEventListener('input', e => {
+  const v = e.target.value.trim().toLowerCase();
+  list.querySelectorAll('.qa').forEach(c => c.classList.toggle('hidden', v && !c.dataset.text.includes(v)));
+});
+document.getElementById('quiz').onclick = e => {
+  document.body.classList.toggle('quiz'); e.target.classList.toggle('on');
+  list.querySelectorAll('.answer').forEach(a => a.classList.remove('revealed'));
+};
+list.addEventListener('click', e => { const a = e.target.closest('.answer'); if (a && document.body.classList.contains('quiz')) a.classList.add('revealed'); });
+let expanded = false;
+document.getElementById('expand').onclick = e => {
+  expanded = !expanded; e.target.classList.toggle('on', expanded);
+  e.target.textContent = expanded ? 'Collapse all deep dives' : 'Expand all deep dives';
+  list.querySelectorAll('details').forEach(d => d.open = expanded);
+};
+</script>
+</body>
+</html>
