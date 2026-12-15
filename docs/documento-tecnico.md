@@ -191,3 +191,23 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 - **Margen de gracia en el barrido.** La expiración de una Presigned URL se comprueba al **iniciar** la petición. Un PUT empezado justo antes de caducar puede terminar después, y el margen evita marcar `EXPIRED` una subida que en realidad ha llegado bien.
 - **Dependencia del almacenamiento.** Tiene que soportar notificaciones de eventos (S3, MinIO y GCS lo hacen); se concreta en la fase 3.
 - **Evolución con multipart.** Llevará un paso de cierre por parte del cliente (*complete multipart upload*). El almacenamiento emite igualmente la notificación al completarse, así que el Worker no cambia.
+
+### ADR-006 · El cliente conoce el estado mediante polling con `Retry-After`
+
+**Contexto.** RA1 obliga a que el cliente distinga entre "aceptado" y "listo". ADR-005 hace que `AVAILABLE` llegue de forma asíncrona.
+
+**Decisión.**
+- **Mecanismo.** El cliente consulta los `GET` de lectura (que leen el Read Model) solo mientras haya algo pendiente.
+- **Intervalo.** El servidor sugiere cada cuánto volver a consultar con `Retry-After`, tanto en las respuestas `202` de los Commands como en los `GET` que devuelven algo `PENDING`.
+- **Coste de cada consulta.** Los `GET` devuelven `ETag`. Si el cliente envía `If-None-Match` y nada ha cambiado, recibe un `304 Not Modified` sin cuerpo.
+
+**Alternativas descartadas.**
+- *SSE:* conexiones de larga duración, un componente con estado y ajustes en los balanceadores que no se justifican en el MVP.
+- *WebSocket:* bidireccionalidad innecesaria.
+- *Webhooks:* no sirven para navegadores.
+
+**Consecuencias.**
+- **Backend sin estado y contrato 100 % OpenAPI** con semántica HTTP estándar.
+- **Ventana de *read-your-writes*.** Justo después de un `202`, el Read Model puede no reflejar todavía el cambio, por ejemplo un `GET` que da `404` tras crear el ToDo. Para cubrirla, las respuestas `202` devuelven el identificador y la `version` resultante, y el cliente considera actualizado el recurso cuando el `GET` devuelve una `version` igual o mayor.
+- **Uso de `Retry-After` en un `202`.** El estándar HTTP lo define para `503`, `429` y `3xx`, así que aquí se usa como convención documentada, habitual en operaciones de larga duración.
+- **Evolución aditiva.** Se añadirán `GET /todos/{todoId}/events` (SSE) para clientes web en tiempo real y suscripciones de webhooks para integraciones entre servidores. Ninguna de las dos toca los endpoints existentes.
