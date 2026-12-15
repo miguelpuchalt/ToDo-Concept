@@ -211,3 +211,25 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 - **Ventana de *read-your-writes*.** Justo después de un `202`, el Read Model puede no reflejar todavía el cambio, por ejemplo un `GET` que da `404` tras crear el ToDo. Para cubrirla, las respuestas `202` devuelven el identificador y la `version` resultante, y el cliente considera actualizado el recurso cuando el `GET` devuelve una `version` igual o mayor.
 - **Uso de `Retry-After` en un `202`.** El estándar HTTP lo define para `503`, `429` y `3xx`, así que aquí se usa como convención documentada, habitual en operaciones de larga duración.
 - **Evolución aditiva.** Se añadirán `GET /todos/{todoId}/events` (SSE) para clientes web en tiempo real y suscripciones de webhooks para integraciones entre servidores. Ninguna de las dos toca los endpoints existentes.
+
+### ADR-007 · Envelope de los Events: CloudEvents 1.0, con la versión en `type`
+
+**Contexto.** Los Events se persisten (Event Store) y se distribuyen (Message Broker). Los consumen servicios internos y, más adelante, integraciones externas. RA6 exige trazabilidad de extremo a extremo.
+
+**Decisión.**
+- **Formato.** Envelope **CloudEvents 1.0** en modo estructurado JSON.
+- **Atributos estándar.** `id`, `source`, `type`, `subject`, `time`, `datacontenttype`.
+- **Extensiones.** `aggregateversion` (entero) y `traceparent` (W3C Trace Context). Siguiendo la especificación, los nombres de extensión van en minúsculas y sin separadores. Por eso los futuros `actorid` y `tenantid` (ADR-002) se escribirán así, y no como `actorId` o `tenantId`.
+- **`subject`.** Es el `todoId` en todos los Events, incluidos los de adjuntos. Esto garantiza el orden por ToDo (S2). Es provisional: depende de cómo se delimiten los Aggregates en la fase 2.
+- **Versionado.** La versión mayor va en `type`: `todo.created.v1`. Los cambios aditivos mantienen el `type`; los cambios incompatibles crean `v2`.
+- **Fuente del esquema.** Los esquemas viven en [api/asyncapi.yaml](../api/asyncapi.yaml). `dataschema` queda para cuando haya un Schema Registry.
+
+**Alternativas descartadas.**
+- *Envelope propio:* un formato más que documentar y mantener, y un adaptador por cada integración externa.
+- *Sin envelope, con metadatos en las cabeceras del broker:* los metadatos quedarían atados a la tecnología del broker y se perderían al persistir el Event en el Event Store.
+- *Versión en `dataschema`:* obliga a inspeccionar ese atributo para enrutar y no aporta nada sin un Schema Registry.
+
+**Consecuencias.**
+- **Idempotency de los consumidores.** Se deduplica por `source` + `id`, la pareja que la especificación garantiza única.
+- **Enrutar por `type` en el broker exige que el `type` sea visible sin abrir el mensaje.** Eso ocurre si se refleja en la dirección del mensaje (por ejemplo, `todo.events.todo.created.v1`) o si se usa el modo binario de CloudEvents, que lleva la cabecera `ce-type`. Se concreta en la fase 3.
+- **Los Events de infraestructura no forman parte del contrato.** La notificación "objeto creado" del almacenamiento tiene el formato del proveedor. La consume solo el Worker, que la traduce a `attachment.uploaded.v1`.

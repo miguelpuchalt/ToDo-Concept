@@ -1,0 +1,252 @@
+asyncapi: 3.0.0
+info:
+  title: ToDo Concept Domain Events
+  version: 0.1.0
+  description: |
+    Domain Events published by the ToDo Concept system (ADR-007).
+
+    **Envelope**: CloudEvents 1.0, structured JSON mode.
+    - `subject` is always the `todoId`. Ordering is guaranteed per ToDo (S2).
+    - `aggregateversion` is the ToDo version after the Event.
+    - Consumers MUST be idempotent and deduplicate by `source` + `id` (at-least-once delivery).
+    - The major version is part of `type` (`*.v1`). Additive changes keep the type;
+      breaking changes introduce `*.v2`.
+    - Consumers MUST ignore unknown attributes and unknown enum values.
+
+    Broker, addresses and protocol bindings are defined in phase 3 (stack).
+    Infrastructure events (e.g. the storage "object created" notification) are not part
+    of this contract.
+
+defaultContentType: application/cloudevents+json
+
+channels:
+  todoEvents:
+    address: todo-events
+    title: ToDo domain Events
+    description: Logical stream of all ToDo and attachment Events, partitioned by `subject` (todoId).
+    messages:
+      TodoCreated: { $ref: '#/components/messages/TodoCreated' }
+      TodoDetailsUpdated: { $ref: '#/components/messages/TodoDetailsUpdated' }
+      TodoCompleted: { $ref: '#/components/messages/TodoCompleted' }
+      TodoReopened: { $ref: '#/components/messages/TodoReopened' }
+      TodoDeleted: { $ref: '#/components/messages/TodoDeleted' }
+      AttachmentUploadRequested: { $ref: '#/components/messages/AttachmentUploadRequested' }
+      AttachmentUploaded: { $ref: '#/components/messages/AttachmentUploaded' }
+      AttachmentUploadFailed: { $ref: '#/components/messages/AttachmentUploadFailed' }
+      AttachmentDeleted: { $ref: '#/components/messages/AttachmentDeleted' }
+
+operations:
+  publishTodoEvents:
+    action: send
+    title: Publish ToDo domain Events
+    channel: { $ref: '#/channels/todoEvents' }
+    messages:
+      - $ref: '#/channels/todoEvents/messages/TodoCreated'
+      - $ref: '#/channels/todoEvents/messages/TodoDetailsUpdated'
+      - $ref: '#/channels/todoEvents/messages/TodoCompleted'
+      - $ref: '#/channels/todoEvents/messages/TodoReopened'
+      - $ref: '#/channels/todoEvents/messages/TodoDeleted'
+      - $ref: '#/channels/todoEvents/messages/AttachmentUploadRequested'
+      - $ref: '#/channels/todoEvents/messages/AttachmentUploaded'
+      - $ref: '#/channels/todoEvents/messages/AttachmentUploadFailed'
+      - $ref: '#/channels/todoEvents/messages/AttachmentDeleted'
+
+components:
+  messages:
+    TodoCreated:
+      name: todo.created.v1
+      title: TodoCreated
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: todo.created.v1 }
+              data:
+                type: object
+                required: [todoId, title]
+                properties:
+                  todoId: { $ref: '#/components/schemas/Uuid' }
+                  title: { type: string }
+                  description: { type: string }
+
+    TodoDetailsUpdated:
+      name: todo.details-updated.v1
+      title: TodoDetailsUpdated
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: todo.details-updated.v1 }
+              data:
+                type: object
+                description: Only the fields that changed are present.
+                required: [todoId]
+                minProperties: 2
+                properties:
+                  todoId: { $ref: '#/components/schemas/Uuid' }
+                  title: { type: string }
+                  description: { type: string }
+
+    TodoCompleted:
+      name: todo.completed.v1
+      title: TodoCompleted
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: todo.completed.v1 }
+              data: { $ref: '#/components/schemas/TodoRef' }
+
+    TodoReopened:
+      name: todo.reopened.v1
+      title: TodoReopened
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: todo.reopened.v1 }
+              data: { $ref: '#/components/schemas/TodoRef' }
+
+    TodoDeleted:
+      name: todo.deleted.v1
+      title: TodoDeleted
+      summary: Triggers the asynchronous deletion of the ToDo's attachments (RA4).
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: todo.deleted.v1 }
+              data: { $ref: '#/components/schemas/TodoRef' }
+
+    AttachmentUploadRequested:
+      name: attachment.upload-requested.v1
+      title: AttachmentUploadRequested
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: attachment.upload-requested.v1 }
+              data:
+                type: object
+                required: [todoId, attachmentId, fileName, contentType, size, expiresAt]
+                properties:
+                  todoId: { $ref: '#/components/schemas/Uuid' }
+                  attachmentId: { $ref: '#/components/schemas/Uuid' }
+                  fileName: { type: string }
+                  contentType: { type: string }
+                  size: { type: integer, minimum: 1 }
+                  expiresAt: { type: string, format: date-time }
+
+    AttachmentUploaded:
+      name: attachment.uploaded.v1
+      title: AttachmentUploaded
+      summary: The file was received by storage. The attachment is now AVAILABLE.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: attachment.uploaded.v1 }
+              data:
+                type: object
+                required: [todoId, attachmentId, size, storageRef]
+                properties:
+                  todoId: { $ref: '#/components/schemas/Uuid' }
+                  attachmentId: { $ref: '#/components/schemas/Uuid' }
+                  size:
+                    type: integer
+                    description: Actual size as reported by storage.
+                  storageRef:
+                    type: string
+                    description: |
+                      Opaque internal reference to the stored object (R5: "where it is stored").
+                      Internal to the system and never exposed through the REST API.
+                      Its format belongs to the storage adapter and is not part of this contract.
+
+    AttachmentUploadFailed:
+      name: attachment.upload-failed.v1
+      title: AttachmentUploadFailed
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: attachment.upload-failed.v1 }
+              data:
+                type: object
+                required: [todoId, attachmentId, reason]
+                properties:
+                  todoId: { $ref: '#/components/schemas/Uuid' }
+                  attachmentId: { $ref: '#/components/schemas/Uuid' }
+                  reason:
+                    type: string
+                    enum: [EXPIRED, REJECTED]
+                    description: Extensible enum.
+
+    AttachmentDeleted:
+      name: attachment.deleted.v1
+      title: AttachmentDeleted
+      summary: The attachment was deleted (directly or because its ToDo was deleted).
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/CloudEvent'
+          - type: object
+            properties:
+              type: { const: attachment.deleted.v1 }
+              data:
+                type: object
+                required: [todoId, attachmentId]
+                properties:
+                  todoId: { $ref: '#/components/schemas/Uuid' }
+                  attachmentId: { $ref: '#/components/schemas/Uuid' }
+
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+
+    TodoRef:
+      type: object
+      required: [todoId]
+      properties:
+        todoId: { $ref: '#/components/schemas/Uuid' }
+
+    CloudEvent:
+      type: object
+      description: CloudEvents 1.0 envelope with the extensions used by this system.
+      required: [specversion, id, source, type, subject, time, datacontenttype, aggregateversion, data]
+      properties:
+        specversion: { const: '1.0' }
+        id:
+          type: string
+          description: Unique per `source`. Used by consumers for deduplication.
+        source:
+          type: string
+          format: uri-reference
+          description: Logical producer, e.g. `/todo-service` or `/attachment-worker`.
+        type:
+          type: string
+          description: Event type including the major version, e.g. `todo.created.v1`.
+        subject:
+          type: string
+          format: uuid
+          description: The `todoId`. Ordering is guaranteed per subject.
+        time:
+          type: string
+          format: date-time
+        datacontenttype: { const: application/json }
+        aggregateversion:
+          type: integer
+          minimum: 1
+          description: Extension. ToDo version after this Event.
+        traceparent:
+          type: string
+          description: Extension. W3C Trace Context for end-to-end tracing (RA6).
+        data:
+          type: object
