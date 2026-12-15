@@ -41,6 +41,7 @@ Enunciado: [Ejercicio.md](../Ejercicio.md) · Original: [Case Study - Software A
 | S2 | El orden de los Events importa **dentro de un mismo ToDo**, no entre ToDos distintos. |
 | S3 | Volumen modesto. El diseño permite escalar horizontalmente, pero no se optimiza de antemano. |
 | S4 | **Herramienta interna** usada en una red de confianza. En el MVP cualquier usuario puede operar sobre cualquier ToDo (ADR-002). |
+| S5 | **Sin requisito de borrado real (derecho al olvido) en el MVP.** Borrar un ToDo lo oculta de los Read Models y borra físicamente sus archivos; los Events con título y descripción permanecen en el Event Store. Riesgo aceptado: un texto libre podría contener datos personales (ADR-008). |
 
 ### 1.4 Vocabulario: Commands, Queries y Events
 
@@ -233,3 +234,26 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 - **Idempotency de los consumidores.** Se deduplica por `source` + `id`, la pareja que la especificación garantiza única.
 - **Enrutar por `type` en el broker exige que el `type` sea visible sin abrir el mensaje.** Eso ocurre si se refleja en la dirección del mensaje (por ejemplo, `todo.events.todo.created.v1`) o si se usa el modo binario de CloudEvents, que lleva la cabecera `ce-type`. Se concreta en la fase 3.
 - **Los Events de infraestructura no forman parte del contrato.** La notificación "objeto creado" del almacenamiento tiene el formato del proveedor. La consume solo el Worker, que la traduce a `attachment.uploaded.v1`.
+- **`storageRef`.** `attachment.uploaded.v1` lleva una referencia interna y opaca al objeto almacenado. Cubre el "dónde está almacenado" de R5 y no aparece nunca en la API REST.
+
+### ADR-008 · Event Sourcing con un Event Store dedicado en el lado de los Commands
+
+**Contexto.** CQRS separa escritura y lectura, y falta decidir cómo se persiste la escritura. Hay que publicar Events de forma fiable, sin *dual write*, y resolver la concurrencia (`If-Match`). La organización usa Event Sourcing.
+
+**Decisión.**
+- **Fuente de verdad.** El estado del Aggregate se reconstruye a partir de su stream de Events, guardado en un **Event Store dedicado**.
+- **Concurrencia optimista.** Cada append lleva la versión esperada (`aggregateversion`). Si no coincide, el Command devuelve `412` cuando el cliente envió `If-Match`, o se reintenta internamente en caso contrario.
+- **Publicación.** Un publicador lee el Event Store mediante una suscripción con *checkpoint* y reenvía los Events al Message Broker.
+- **Lado de las Queries.** No usa Event Sourcing: los Read Models son tablas normales alimentadas por Projections.
+- **Sin snapshots.** Los streams de un ToDo son cortos.
+
+**Alternativas descartadas.**
+- *Persistencia de estado con Transactional Outbox:* los Events serían un subproducto del estado; se pierden el historial completo y el *replay*.
+- *El Message Broker como Event Store:* acopla la persistencia a largo plazo y la lectura por Aggregate a las políticas de retención y compactación del broker.
+
+**Consecuencias.**
+- **No hay *dual write*: el Event Store hace de Outbox.** El publicador tiene semántica *at-least-once*: tras una caída puede reenviar Events ya publicados. Los consumidores son idempotentes (ADR-007).
+- **Auditoría y *replay* gratis.** Una Projection nueva se construye reproduciendo el histórico.
+- **Coste.** Hay que versionar los Events con *upcasting* (ADR-007) y todas las lecturas son eventualmente consistentes (ADR-006).
+- **Borrado (S5).** `TodoDeleted` oculta el recurso en los Read Models y dispara el borrado físico de sus archivos (RA4). Los Events anteriores siguen existiendo.
+- **Evolución: *crypto-shredding*.** Cuando haya usuarios y datos personales, los campos sensibles (`title`, `description`, `fileName`) se cifran con una clave por Aggregate. Para borrar de verdad se destruye esa clave, y el Event Store sigue siendo inmutable.
