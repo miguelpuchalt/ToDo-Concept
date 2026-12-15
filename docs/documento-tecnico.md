@@ -86,7 +86,274 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 
 ---
 
-## 2. Architecture Decision Records
+## 2. Arquitectura lógica
+
+> **Fuente única de los diagramas:** [docs/diagrams/](diagrams/) (Mermaid, ADR-011). Los bloques de este documento son copias de esos archivos; al construir la presentación, un script los sincroniza.
+
+### 2.1 Componentes y unidades desplegables
+
+Hay un solo código y una sola imagen, que se despliega en tres roles (ADR-010).
+
+| Rol | Componente | Responsabilidad | Lee | Escribe |
+|---|---|---|---|---|
+| `command-api` | Command handlers + Aggregate `Todo` | Valida reglas (ADR-001, ADR-009), firma URLs de subida | Event Store (stream del ToDo) | Event Store |
+| `query-api` | Query handlers | Sirve los `GET`, firma URLs de descarga, `ETag` / `Retry-After` | Read Models | — |
+| `worker` | Event Publisher | Reenvía los Events del Event Store al Message Broker | Event Store (checkpoint) | NATS |
+| `worker` | Storage Events Ingress | Recibe el webhook "objeto creado" del almacenamiento y lo persiste en NATS antes de responder | — | NATS |
+| `worker` | Upload Worker | Traduce "objeto creado" en `ConfirmAttachmentUpload`; borra objetos huérfanos | NATS, Event Store | Event Store, Object Storage |
+| `worker` | Projector | Mantiene los Read Models | NATS | Read Models |
+| `worker` | Expiry Sweeper | Caduca los `PENDING` vencidos, previa comprobación (`HEAD`) en el almacenamiento | Read Models, Object Storage | Event Store |
+| `worker` | Cleanup Worker | Ante `TodoDeleted` / `AttachmentDeleted`, borra físicamente los objetos | NATS | Object Storage |
+
+### 2.2 Diagrama de arquitectura (MVP)
+
+<!-- diagram:architecture-mvp:start -->
+```mermaid
+flowchart LR
+  client(["Client<br/>Web UI / API consumer"])
+  gw["API Gateway<br/>Traefik"]
+
+  subgraph WRITE["command-api"]
+    cmd["Command handlers<br/>Todo Aggregate"]
+  end
+
+  subgraph READ["query-api"]
+    qry["Query handlers"]
+  end
+
+  subgraph ASYNC["worker"]
+    pub["Event Publisher"]
+    ingress["Storage Events Ingress"]
+    upl["Upload Worker"]
+    proj["Projector"]
+    swp["Expiry Sweeper"]
+    cln["Cleanup Worker"]
+  end
+
+  es[("Event Store<br/>PostgreSQL")]
+  rm[("Read Models<br/>PostgreSQL")]
+  nats{{"Message Broker<br/>NATS JetStream"}}
+  dlq{{"Dead Letter Queue"}}
+  s3[("Object Storage<br/>S3 API")]
+
+  client -->|"Commands / Queries"| gw
+  gw -->|"POST · PATCH · DELETE"| cmd
+  gw -->|"GET"| qry
+  cmd -->|"append + expected version"| es
+  client ==>|"PUT bytes · Presigned URL"| s3
+  s3 -->|"object created · webhook"| ingress
+  ingress --> nats
+  es -->|"subscription"| pub
+  pub -->|"CloudEvents"| nats
+  nats --> upl
+  upl -->|"ConfirmAttachmentUpload"| es
+  nats --> proj
+  proj --> rm
+  qry --> rm
+  swp -->|"ExpireAttachmentUpload"| es
+  swp -.->|"HEAD · reconcile"| s3
+  nats --> cln
+  cln -->|"delete prefix"| s3
+  nats -.->|"max deliveries"| dlq
+```
+<!-- diagram:architecture-mvp:end -->
+
+### 2.3 Flujos principales
+
+**Subida de un adjunto** (el flujo que se anima en la presentación):
+
+<!-- diagram:upload-flow:start -->
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant G as Gateway
+  participant CMD as command-api
+  participant ES as Event Store
+  participant S3 as Object Storage
+  participant W as worker
+  participant N as NATS JetStream
+  participant RM as Read Models
+  participant Q as query-api
+
+  C->>G: POST /todos/{id}/attachments (fileName, contentType, size)
+  G->>CMD: RequestAttachmentUpload
+  CMD->>ES: append AttachmentUploadRequested (expected version)
+  CMD-->>C: 202 {attachmentId, PENDING, upload.url, expiresAt}
+  Note over C,Q: The API is already free: nothing waits for the bytes
+  C->>S3: PUT bytes (Presigned URL, signed size)
+  S3->>W: object created (webhook to Storage Events Ingress)
+  W->>N: persist storage event, then ack the webhook
+  N->>W: Upload Worker consumes
+  W->>ES: ConfirmAttachmentUpload → AttachmentUploaded
+  ES->>W: Event Publisher (subscription)
+  W->>N: attachment.uploaded.v1 (CloudEvent)
+  N->>W: Projector consumes
+  W->>RM: attachment = AVAILABLE (+ checkpoint, same transaction)
+  loop polling with Retry-After / If-None-Match
+    C->>Q: GET /todos/{id}/attachments/{attachmentId}
+    Q->>RM: read
+  end
+  Q-->>C: 200 AVAILABLE + short-lived download URL
+```
+<!-- diagram:upload-flow:end -->
+
+**Otros flujos:**
+- **Crear, editar, completar o reabrir.** `command-api` carga el stream y aplica la regla. Hace append con la versión esperada y responde `202` con `version`. El Publisher reenvía el Event, el Projector actualiza el Read Model y el cliente lee con `version` igual o mayor (ADR-006).
+- **Borrar un adjunto.** `DeleteAttachment` genera `AttachmentDeleted`. El Projector lo oculta y el Cleanup Worker borra el objeto.
+- **Borrar un ToDo.** `DeleteTodo` genera `TodoDeleted`. El Projector lo oculta, el Cleanup Worker borra el prefijo `todos/{todoId}/` y las subidas tardías se borran como huérfanas (ADR-009).
+- **Subida que nunca llega.** El Sweeper encuentra un `PENDING` con `expiresAt` + margen vencido. Comprueba con `HEAD` que el objeto no existe y entonces ejecuta `ExpireAttachmentUpload`, que genera `AttachmentUploadFailed (EXPIRED)`. Si el objeto existe, lo confirma: esto recupera notificaciones perdidas.
+
+### 2.4 Modos de fallo
+
+Política común (ADR-012): consumidores idempotentes, reintentos con *backoff*, `MaxDeliver = 5` y, después, Dead Letter Queue con alerta.
+
+| Fallo | Efecto | Mitigación |
+|---|---|---|
+| NATS caído | Los Commands siguen funcionando (escriben en el Event Store); los Read Models se retrasan | El Publisher reanuda desde su checkpoint. El Ingress responde con error y el almacenamiento reintenta el webhook |
+| Event Store caído | Los Commands devuelven `503`; las Queries siguen funcionando | Lecturas y escrituras están aisladas (CQRS) |
+| El Publisher cae tras publicar y antes de guardar el checkpoint | Events duplicados en NATS | Deduplicación en NATS por `Nats-Msg-Id` = `id` del CloudEvent, y consumidores idempotentes |
+| Notificación del almacenamiento duplicada | Doble `ConfirmAttachmentUpload` | El Aggregate ignora la confirmación si el adjunto ya está `AVAILABLE` |
+| Notificación perdida | El adjunto se queda en `PENDING` | El Sweeper reconcilia con `HEAD` antes de caducar |
+| Events fuera de orden en el Projector | Read Model incoherente | El Projector aplica solo `aggregateversion = actual + 1`. Si es menor o igual, lo ignora (duplicado). Si es mayor, `nak` con retraso |
+| Mensaje venenoso (bug, payload inválido) | Bloquea reintentos | Tras 5 entregas va a la DLQ con el error. Alerta si la DLQ no está vacía y reproceso manual tras corregir |
+| Choque de versión Worker contra usuario | Append rechazado | El Worker relee el stream y reintenta. El usuario recibe `412` solo si envió `If-Match` |
+| Read Model corrupto o Projection nueva | — | *Replay* desde el Event Store (fuente de verdad), no desde NATS (retención limitada) |
+
+---
+
+## 3. Stack tecnológico
+
+Cada pieza se eligió para una responsabilidad ya definida en la arquitectura lógica. El criterio es: open source, cloud-native, operable con un equipo pequeño y sustituible tras una interfaz estándar.
+
+| Responsabilidad | MVP | Producción / evolución | Alternativas descartadas | ADR |
+|---|---|---|---|---|
+| Message Broker | **NATS JetStream** | NATS cluster (3 nodos) en Kubernetes | Kafka, RabbitMQ, colas gestionadas del cloud | ADR-013 |
+| Event Store | **PostgreSQL** (tabla append-only) | PostgreSQL gestionado o CloudNativePG | KurrentDB, NATS como store, MongoDB | ADR-014 |
+| Read Models | **PostgreSQL** (base de datos separada) | + OpenSearch / pgvector para búsqueda | Redis, MongoDB | ADR-014 |
+| Object Storage | **API S3**: RustFS en local | AWS S3 (cloud) o Ceph RGW (on-prem) | MinIO CE, Garage, SeaweedFS | ADR-015 |
+| API Gateway | **Traefik** | Traefik con Kubernetes Gateway API | NGINX, Envoy Gateway, Kong | ADR-016 |
+| Observabilidad | **OpenTelemetry + Grafana LGTM** (Loki, Grafana, Tempo, Mimir/Prometheus) | Misma pila, en clúster | Jaeger + ELK, SaaS (Datadog) | ADR-017 |
+| Despliegue | **Docker Compose** | Kubernetes + Helm + KEDA | Kubernetes desde el día uno, serverless | ADR-018 |
+| Identidad (evolución) | — | Keycloak (OIDC) | Auth0 / Entra ID (SaaS) | ADR-002 |
+| Lenguaje | **TypeScript + Fastify** (Node.js LTS) | Workers de IA en Python si conviene | Go, Kotlin/Spring, .NET + Marten, Python | ADR-019 |
+
+---
+
+## 4. Evolución
+
+La arquitectura evoluciona **por disparadores**, no por calendario. Casi todo se añade como **consumidor nuevo de Events existentes**, sin tocar a los productores: es la ventaja central de la Event-Driven Architecture.
+
+| Evolución | Disparador | Cómo encaja | Contrato |
+|---|---|---|---|
+| Autenticación, propiedad y multi-tenant | Usuarios externos o varios concesionarios | Keycloak + JWT en el gateway. `ownerId` / `tenantid` en Aggregate, Events y Read Models; `actorid` en el envelope | Aditivo (ADR-002) |
+| Subida multipart | Archivos de más de 100 MB | `upload.parts[]` opt-in. El Worker no cambia porque el almacenamiento notifica al completar | Aditivo (ADR-004) |
+| Escaneo antivirus | Archivos de terceros o compartidos | Estados `UPLOADED → SCANNING → AVAILABLE`. Un Worker con ClamAV registra el resultado en el Aggregate | Aditivo, enum extensible (ADR-003) |
+| Tiempo real | Interfaz colaborativa | Endpoint SSE en `query-api` suscrito a NATS | Endpoint nuevo (ADR-006) |
+| Integraciones | Otros sistemas del concesionario (DMS, CRM) | Webhook Dispatcher con firma HMAC, reintentos y DLQ | Endpoint nuevo (ADR-006) |
+| **Enriquecimiento con IA** | Valor de negocio: clasificar y resumir documentos | Ver 4.1 | Event nuevo `attachment.enriched.v1` y campos opcionales |
+| Búsqueda | Muchos ToDos o búsqueda de texto | Projection nueva hacia OpenSearch (texto) o pgvector (semántica), reconstruida por *replay* | Endpoint nuevo |
+| Escala | Lag sostenido en los consumidores | Separar el rol `worker` en procesos; KEDA escala por el lag de JetStream; réplicas de lectura de PostgreSQL | — |
+| Borrado real (GDPR) | Datos personales | *Crypto-shredding* con clave por Aggregate | — (ADR-008) |
+| Gobierno de contratos | Más equipos consumidores | Schema Registry (`dataschema`), tests de contrato y generación de código desde AsyncAPI | Aditivo (ADR-007) |
+| Microservicios | Equipos independientes por dominio | Extraer roles a servicios; los límites ya existen (ADR-010) | — |
+
+<!-- diagram:architecture-evolution:start -->
+```mermaid
+flowchart LR
+  client(["Client<br/>Web UI / API consumer"])
+  ext(["External systems"])
+  idp["Identity Provider<br/>Keycloak · OIDC"]
+  gw["API Gateway<br/>Traefik · JWT"]
+
+  subgraph WRITE["command-api"]
+    cmd["Command handlers<br/>Todo Aggregate"]
+  end
+
+  subgraph READ["query-api"]
+    qry["Query handlers"]
+    sse["SSE endpoint"]:::new
+  end
+
+  subgraph ASYNC["workers · scaled by KEDA"]
+    pub["Event Publisher"]
+    ingress["Storage Events Ingress"]
+    upl["Upload Worker"]
+    proj["Projectors"]
+    swp["Expiry Sweeper"]
+    cln["Cleanup Worker"]
+    scan["Antivirus Scanner<br/>ClamAV"]:::new
+    ai["AI Enrichment<br/>OCR + LLM"]:::new
+    hook["Webhook Dispatcher"]:::new
+  end
+
+  es[("Event Store<br/>PostgreSQL")]
+  rm[("Read Models<br/>PostgreSQL")]
+  search[("Search<br/>OpenSearch / pgvector")]:::new
+  nats{{"Message Broker<br/>NATS JetStream"}}
+  dlq{{"Dead Letter Queue"}}
+  s3[("Object Storage<br/>S3 API · multipart")]
+
+  client -->|"OIDC login"| idp
+  client -->|"Commands / Queries + JWT"| gw
+  gw -->|"POST · PATCH · DELETE"| cmd
+  gw -->|"GET"| qry
+  gw -->|"text/event-stream"| sse
+  cmd --> es
+  client ==>|"PUT parts · Presigned URLs"| s3
+  s3 -->|"object created"| ingress
+  ingress --> nats
+  es --> pub --> nats
+  nats --> upl --> es
+  nats --> scan
+  scan -->|"scan result"| es
+  nats --> ai
+  ai -->|"attachment.enriched.v1"| nats
+  nats --> proj
+  proj --> rm
+  proj --> search
+  qry --> rm
+  qry --> search
+  nats --> sse
+  nats --> hook --> ext
+  swp --> es
+  nats --> cln --> s3
+  nats -.-> dlq
+
+  classDef new stroke-dasharray: 5 3,stroke-width:2px
+```
+<!-- diagram:architecture-evolution:end -->
+
+### 4.1 Enriquecimiento de adjuntos con IA
+
+**Qué hace.** Un Worker nuevo consume `attachment.uploaded.v1` y sigue estos pasos:
+1. Extrae el texto: Apache Tika para documentos y OCR (Tesseract) para imágenes y PDF escaneados.
+2. Pide a un LLM una **clasificación** (factura, permiso de circulación, presupuesto, foto de daños…), un **resumen** corto y **etiquetas** o campos clave (matrícula, importe, fecha).
+3. Publica `attachment.enriched.v1`. Un Projector añade `summary` y `tags` al Read Model y, si se quiere, *embeddings* a pgvector para búsqueda semántica.
+
+**Por qué encaja.**
+- **Nada existente cambia.** Ni el productor, ni el contrato de subida, ni la experiencia de subir: es un consumidor más.
+- **El enriquecimiento llega "cuando llega".** Si el LLM falla o es lento, el adjunto ya está `AVAILABLE` (consistencia eventual). Los fallos van a reintento y DLQ.
+- **Se puede aplicar a todo el histórico.** Haciendo *replay* de `attachment.uploaded.v1`, sin migraciones.
+- **Es políglota.** El Worker puede escribirse en Python (ecosistema de IA) aunque el resto sea TypeScript: el contrato es el Event.
+
+**Riesgos y controles.**
+- **Datos personales enviados al modelo.** Se mitigan con un modelo autoalojado o un proveedor con acuerdo de tratamiento de datos.
+- **Coste.** Se acota con límites por tamaño y tipo, y con colas con concurrencia limitada.
+- **Errores del modelo.** Los resultados se marcan como sugerencias, no como verdad, y la validación humana es opcional.
+
+---
+
+## 5. Lenguaje y framework
+
+**TypeScript sobre Node.js LTS con Fastify** (ADR-019).
+- **Contrato.** Tipos generados desde `openapi.yaml` (`openapi-typescript`) y validación de peticiones con los mismos JSON Schemas (Ajv, integrado en Fastify).
+- **Mensajería y almacenamiento.** Cliente oficial de NATS (`@nats-io/jetstream`), `@aws-sdk/client-s3` con `s3-request-presigner` y `pg`.
+- **Event Sourcing propio y mínimo** (append con versión esperada, carga del stream, publicador con checkpoint): son unas pocas decenas de líneas explicables, sin un framework que haya que justificar.
+
+---
+
+## 6. Architecture Decision Records
 
 ### ADR-001 · Ciclo de vida del ToDo: completar congela, reabrir descongela
 
@@ -176,7 +443,7 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 **Contexto.** R5 exige que el sistema sepa si un archivo se subió bien. Con ADR-004 los bytes no pasan por la API, así que el sistema tiene que enterarse por otra vía.
 
 **Decisión.**
-- **Origen de la señal.** El almacenamiento de objetos publica un Event de objeto creado en el Message Broker. Un Worker idempotente lo traduce a `AttachmentUploaded`, y el adjunto pasa de `PENDING` a `AVAILABLE`.
+- **Origen de la señal.** El almacenamiento de objetos notifica "objeto creado" mediante un webhook al Storage Events Ingress, que lo persiste en el Message Broker (ADR-015). Un Worker idempotente lo traduce a `AttachmentUploaded`, y el adjunto pasa de `PENDING` a `AVAILABLE`.
 - **Clave del objeto.** El sistema la genera al firmar la URL: `todos/{todoId}/attachments/{attachmentId}`. Contiene solo identificadores; el `fileName` original es un metadato y no forma parte de la clave. La clave es interna y no aparece en el contrato.
 - **Barrido de caducidad (RA3).** Un barrido periódico marca como `FAILED (EXPIRED)` los adjuntos `PENDING` cuyo `expiresAt` + margen de gracia ya ha pasado.
 
@@ -190,7 +457,7 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 - **El Worker valida contra el modelo de escritura**, no contra un Read Model, que podría ir con retraso.
 - **Los objetos huérfanos no desaparecen del todo; se gestionan.** Aparecen si llega un objeto de un adjunto que ya no está `PENDING`: caducado, borrado o con el ToDo borrado. En ese caso el Worker borra el objeto. Como red de seguridad adicional, una regla de ciclo de vida del almacenamiento elimina los objetos sin adjunto válido.
 - **Margen de gracia en el barrido.** La expiración de una Presigned URL se comprueba al **iniciar** la petición. Un PUT empezado justo antes de caducar puede terminar después, y el margen evita marcar `EXPIRED` una subida que en realidad ha llegado bien.
-- **Dependencia del almacenamiento.** Tiene que soportar notificaciones de eventos (S3, MinIO y GCS lo hacen); se concreta en la fase 3.
+- **Dependencia del almacenamiento.** Tiene que soportar notificaciones de objeto creado. AWS S3 y Ceph RGW las soportan; en RustFS está por verificar en el MVP (ADR-015). Si se pierde una notificación, el Sweeper la recupera comprobando con `HEAD`.
 - **Evolución con multipart.** Llevará un paso de cierre por parte del cliente (*complete multipart upload*). El almacenamiento emite igualmente la notificación al completarse, así que el Worker no cambia.
 
 ### ADR-006 · El cliente conoce el estado mediante polling con `Retry-After`
@@ -232,7 +499,7 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 
 **Consecuencias.**
 - **Idempotency de los consumidores.** Se deduplica por `source` + `id`, la pareja que la especificación garantiza única.
-- **Enrutar por `type` en el broker exige que el `type` sea visible sin abrir el mensaje.** Eso ocurre si se refleja en la dirección del mensaje (por ejemplo, `todo.events.todo.created.v1`) o si se usa el modo binario de CloudEvents, que lleva la cabecera `ce-type`. Se concreta en la fase 3.
+- **Enrutar por `type` en el broker exige que el `type` sea visible sin abrir el mensaje.** Eso ocurre si se refleja en la dirección del mensaje (por ejemplo, `todo.events.todo.created.v1`) o si se usa el modo binario de CloudEvents, que lleva la cabecera `ce-type`. Resuelto en ADR-013: *subject* `todo.events.<type>`.
 - **Los Events de infraestructura no forman parte del contrato.** La notificación "objeto creado" del almacenamiento tiene el formato del proveedor. La consume solo el Worker, que la traduce a `attachment.uploaded.v1`.
 - **`storageRef`.** `attachment.uploaded.v1` lleva una referencia interna y opaca al objeto almacenado. Cubre el "dónde está almacenado" de R5 y no aparece nunca en la API REST.
 
@@ -285,3 +552,181 @@ Queda pendiente cómo se confirma que una subida terminó: por una notificación
 - **Borrado en cascada (RA4) sin Process Manager.** `TodoDeleted` dispara un Worker de limpieza que borra físicamente todos los objetos con el prefijo `todos/{todoId}/` (ADR-005). La operación es idempotente y no hace falta un `AttachmentDeleted` por cada adjunto.
 - **Semántica de `AttachmentDeleted`.** Significa borrado *lógico* pedido por el usuario. El borrado físico es un efecto secundario idempotente del Worker de limpieza: si falla, se reintenta y acaba en la Dead Letter Queue, y la regla de ciclo de vida del almacenamiento actúa como red de seguridad.
 - **Límite conocido.** Un ToDo con muchísimos adjuntos tendría un stream largo y más contención. Si llegara a pasar, se migraría a la opción híbrida.
+
+### ADR-010 · Un código, tres unidades desplegables: `command-api`, `query-api` y `worker`
+
+**Contexto.** CQRS promete escalar y aislar lectura y escritura. El MVP tiene que poder construirse y operarse con poco esfuerzo.
+
+**Decisión.**
+- **Despliegue.** Una única imagen arrancada en tres roles. El gateway enruta los `GET` a `query-api` y el resto a `command-api`, así que el cliente ve una sola API.
+- **Límites que se vigilan en la base de datos, no solo por disciplina.** `command-api` solo accede al Event Store y `query-api` solo a los Read Models. Son bases de datos separadas, con usuarios cuyos permisos lo impiden.
+- **En el MVP, `worker` corre con una réplica:** el Publisher y el Sweeper necesitan una sola instancia activa.
+
+**Alternativas descartadas.**
+- *Modular monolith en un solo proceso:* lectura y escritura escalarían y fallarían juntas, y el beneficio de CQRS se quedaría en teoría.
+- *Microservicios desde el día uno:* demasiados builds, pipelines y configuración para un MVP.
+
+**Consecuencias.**
+- **Escalado y aislamiento de fallos independientes con un solo build.** Extraer microservicios después es mecánico.
+- **Riesgo: que los roles acaben compartiendo código de forma indebida.** Se mitiga con módulos separados y con los permisos de base de datos.
+- **Evolución.** Separar `worker` en procesos (Publisher con *leader election*, Projectors y Workers de adjuntos) escalados por KEDA.
+
+### ADR-011 · Diagramas como código en Mermaid, con una única fuente
+
+**Contexto.** El documento y la presentación tienen que mostrar los mismos diagramas sin desincronizarse. La presentación funciona offline y necesita elementos clicables y animación.
+
+**Decisión.**
+- **Fuente.** `docs/diagrams/*.mmd`, en Mermaid.
+- **En el documento.** Copias entre marcadores `<!-- diagram:… -->`, que se renderizan en GitHub y en editores Markdown.
+- **En la presentación.** Mermaid va incluido dentro del HTML (offline). Se añaden *handlers* de clic sobre los nodos (drill-down) y se resaltan nodos y aristas por pasos para animar el flujo.
+- **Sincronización.** Un script copia los `.mmd` al documento y a la presentación.
+
+**Alternativas descartadas.**
+- *SVG a mano:* máximo control de la animación, pero no es fuente legible y cada cambio cuesta.
+- *C4 con Structurizr o D2:* herramientas adicionales, y no se renderizan de forma nativa en Markdown.
+
+**Consecuencias.** El *layout* es automático y se controla menos, pero el diagrama es versionable y se revisa en los *diffs*.
+
+### ADR-012 · Fallos: reintentos con backoff, Dead Letter Queue y consumidores idempotentes
+
+**Contexto.** La entrega es *at-least-once* en todos los tramos (publicador, almacenamiento, broker) y los consumidores pueden fallar.
+
+**Decisión.**
+- **Idempotency de los consumidores:**
+  - El Projector compara `aggregateversion` y actualiza Read Model y checkpoint en una sola transacción.
+  - Los Workers aplican Commands que ya tienen en cuenta el estado actual (ADR-009).
+  - El Cleanup Worker borra, que es idempotente por naturaleza.
+- **Reintentos.** Con *backoff* exponencial y `MaxDeliver = 5`. Después, el mensaje va a una **Dead Letter Queue** (un stream propio) junto con el error y los metadatos originales.
+- **Alertas.** DLQ no vacía, lag de las Projections y antigüedad del `PENDING` más viejo.
+- **Reproceso de la DLQ.** Manual, con una herramienta que vuelve a publicar los mensajes tras corregir la causa.
+- **Desorden.** El Projector solo aplica la versión siguiente. Ignora las anteriores y devuelve las futuras con `nak` y retraso.
+
+**Alternativas descartadas.**
+- *Reintentar sin límite:* un mensaje venenoso bloquea al consumidor.
+- *Descartar tras N intentos:* pierde información en silencio.
+- *Exactly-once de extremo a extremo:* no existe entre sistemas heterogéneos. Se consigue un *efecto* exactly-once con idempotencia.
+
+**Consecuencias.** La DLQ requiere vigilancia operativa y un procedimiento de reproceso documentado.
+
+### ADR-013 · Message Broker: NATS JetStream
+
+**Contexto.** Hace falta distribución *at-least-once* duradera, consumidores con ack y reintentos, enrutado por tipo de Event, poca carga operativa y buen encaje en Kubernetes. El volumen es modesto (S3).
+
+**Decisión.**
+- **Streams.**
+  - `TODO_EVENTS` con *subjects* `todo.events.<type>` (por ejemplo `todo.events.attachment.uploaded.v1`). El `type` queda visible para enrutar sin abrir el mensaje (ADR-007).
+  - `STORAGE_EVENTS` para las notificaciones del almacenamiento, con retención de cola de trabajo.
+  - `DLQ`.
+- **Deduplicación.** Por `Nats-Msg-Id` = `id` del CloudEvent dentro de la ventana de duplicados.
+- **Consumidores.** *Pull* duraderos, con ack explícito, `AckWait`, `BackOff` y `MaxDeliver`.
+- **DLQ.** Al agotar los intentos, el consumidor republica el mensaje en `dlq.<consumer>`. JetStream no tiene una DLQ nativa; también emite un aviso de *max deliveries* que puede usarse.
+
+**Alternativas descartadas.**
+- **Kafka.** Excelente para un *throughput* muy alto y procesamiento de streams, pero operativamente pesado (particiones, rebalanceos, más recursos) para este volumen. Su orden por partición no aporta nada aquí: el orden lo garantiza `aggregateversion`.
+- **RabbitMQ.** Colas muy maduras, pero su modelo de *replay* (Streams) es menos natural y la jerarquía por *subject* de NATS encaja mejor con el enrutado por `type`.
+- **Colas gestionadas del cloud** (SQS/SNS, Pub/Sub). Sin operación propia, pero acoplan a un proveedor y no se ejecutan en local ni on-prem.
+
+**Consecuencias.**
+- Un binario pequeño con *clustering* integrado y chart de Helm. KEDA tiene un *scaler* de JetStream.
+- **Hay que construir la DLQ y la retención de *replay* a mano.** El *replay* completo se hace desde el Event Store, no desde NATS.
+- **Encaja con el stack de la organización.** Es un plus, pero no es la justificación.
+
+### ADR-014 · PostgreSQL para el Event Store y para los Read Models
+
+**Contexto.** ADR-008 exige un Event Store dedicado con concurrencia optimista y lectura ordenada para el publicador. Los Read Models necesitan consultas con filtros y paginación.
+
+**Decisión.**
+- **Event Store.** Tabla append-only `events(global_position bigserial, stream_id uuid, version int, type text, data jsonb, metadata jsonb, recorded_at timestamptz)` con `UNIQUE(stream_id, version)`: la concurrencia optimista la da la propia restricción.
+- **Publicador.** Lee por `global_position` desde su checkpoint. Para que ningún Event quede oculto por transacciones que confirman fuera de orden, los appends se serializan con un *advisory lock* (suficiente con el volumen de S3).
+- **Read Models.** En otra base de datos (`todo_read`), con tablas `todos`, `attachments` y `projection_checkpoints`. La tabla de `Idempotency-Key` (TTL de 24 h) vive en la base de escritura.
+
+**Alternativas descartadas.**
+- **KurrentDB (antes EventStoreDB).** Hecho a medida (streams y suscripciones nativas), pero desde su licencia Kurrent License v1 **no es open source aprobado por la OSI** y es una tecnología más que operar.
+- **NATS como Event Store:** descartado en ADR-008.
+- **MongoDB:** no aporta nada frente a PostgreSQL y suma una segunda tecnología de base de datos.
+
+**Consecuencias.**
+- **Una sola tecnología de base de datos**, conocida, con versiones gestionadas en todos los clouds y el operador CloudNativePG en Kubernetes. Las Projections son SQL corriente.
+- **El *advisory lock* limita el *throughput* de escritura.** La evolución sería ordenar por id de transacción (`xid8`) o migrar a un Event Store dedicado.
+- **El Event Sourcing es código propio.** Si crece, Emmett (TypeScript) o Marten (.NET) lo cubren sobre PostgreSQL.
+
+### ADR-015 · Object Storage: la API S3 como contrato; RustFS en local, S3 o Ceph en producción
+
+**Contexto.** ADR-004 y ADR-005 necesitan Presigned URLs, notificaciones de objeto creado y reglas de ciclo de vida. Además, la solución debe ser open source y ejecutable en local y on-prem.
+
+**Decisión.**
+- **Dependencia única: la API S3**, mediante el SDK de AWS. Nada depende de un proveedor concreto.
+- **Notificaciones por webhook HTTP** hacia el Storage Events Ingress. Es el mecanismo más portable entre proveedores; el Ingress las persiste en NATS antes de responder.
+- **MVP local: RustFS** (Apache 2.0, compatible con S3, 1.0 GA). **Producción:** AWS S3 con notificaciones (vía EventBridge) en cloud, o Ceph RGW (con notificaciones de bucket) on-prem.
+- **Configuración obligatoria:** bucket privado, cifrado en reposo, CORS para la interfaz web y regla de ciclo de vida para los huérfanos.
+
+**Alternativas descartadas.**
+- **MinIO Community Edition.** Fue la opción por defecto durante años, pero pasó a modo mantenimiento en diciembre de 2025, dejó de publicar imágenes oficiales y su repositorio se archivó en 2026, con CVE ya publicados sin corregir. No es una base aceptable para un sistema nuevo.
+- **Garage:** ligero, pero no se ha podido confirmar que tenga notificaciones de bucket, y ADR-005 depende de ellas.
+- **SeaweedFS:** sus notificaciones son del *filer*, no del bucket S3.
+
+**Consecuencias.**
+- **Cambiar de almacenamiento solo afecta a la configuración y al adaptador del Ingress.**
+- **RustFS es joven.** Sus notificaciones se verifican dentro del límite de tiempo del MVP. Si fallaran, la reconciliación del Sweeper (`HEAD`) detecta las subidas con algo de retraso, y se documentaría como simplificación.
+
+### ADR-016 · API Gateway: Traefik
+
+**Contexto.** Hay que enrutar por método hacia `command-api` y `query-api`, aplicar CORS, límites de tamaño y *rate limiting*, propagar trazas y, en la evolución, validar JWT.
+
+**Decisión.** Traefik: configuración por etiquetas en Docker Compose y soporte de Kubernetes Gateway API en la evolución, con *middlewares* de *rate limiting* y CORS y trazas OpenTelemetry.
+
+**Alternativas descartadas.**
+- **NGINX:** sólido, pero con configuración estática y menos integración dinámica.
+- **Envoy Gateway:** muy potente, pero más complejo de lo que el MVP necesita.
+- **Kong:** muchos plugins, pero suma una base de datos o más configuración.
+
+**Consecuencias.** La validación de JWT se añade como *middleware* sin tocar los servicios (ADR-002).
+
+### ADR-017 · Observabilidad: OpenTelemetry y la pila Grafana (Loki, Tempo, Prometheus/Mimir)
+
+**Contexto.** RA6 pide seguir un Command a través de Event Store, NATS, Workers y Projections.
+
+**Decisión.**
+- **Instrumentación.** SDK de OpenTelemetry en todos los roles. `traceparent` viaja en el CloudEvent (ADR-007) y une cada traza a través de la mensajería asíncrona.
+- **Envío.** Un OpenTelemetry Collector manda trazas a Tempo, logs a Loki y métricas a Prometheus/Mimir, todo visualizado en Grafana. En local, un único contenedor `grafana/otel-lgtm`.
+- **Métricas clave:**
+  - Lag del Publisher y de las Projections.
+  - Pendientes por consumidor en JetStream.
+  - Tamaño de la DLQ.
+  - Antigüedad del `PENDING` más viejo.
+  - Latencia p95 de los Commands.
+
+**Alternativas descartadas.**
+- *Jaeger + ELK:* más piezas para operar y menos integración entre señales.
+- *SaaS como Datadog:* coste y dependencia del proveedor.
+
+**Consecuencias.** Es un estándar abierto: el *backend* se cambia sin reinstrumentar el código.
+
+### ADR-018 · Despliegue: Docker Compose en el MVP, Kubernetes en producción
+
+**Contexto.** El MVP debe arrancar con un solo comando. Producción necesita escalado, *self-healing* y despliegues sin parada.
+
+**Decisión.**
+- **MVP:** Docker Compose.
+- **Producción:** Kubernetes con Helm, chart oficial de NATS, CloudNativePG (o PostgreSQL gestionado), HPA para las APIs y KEDA para los Workers según el lag de JetStream. GitOps (Argo CD) como siguiente paso.
+
+**Alternativas descartadas.**
+- *Kubernetes desde el día uno (kind/k3d):* demasiada fricción para demostrar el diseño.
+- *Serverless (funciones):* consumidores de larga duración, dependencia del proveedor y ejecución local difícil.
+
+**Consecuencias.** Las imágenes son las mismas en los dos entornos; solo cambia la orquestación.
+
+### ADR-019 · Lenguaje y framework: TypeScript con Fastify
+
+**Contexto.** Hay que construir el MVP en poco tiempo, a partir del contrato y con clientes oficiales de NATS y S3.
+
+**Decisión.** TypeScript sobre Node.js LTS, con Fastify y validación por JSON Schema (Ajv), tipos generados desde OpenAPI, `@nats-io/jetstream`, `@aws-sdk/client-s3` y `pg`. Event Sourcing mínimo propio.
+
+**Alternativas descartadas.**
+- **Go:** excelente para NATS y para binarios pequeños, pero con más código repetitivo y un MVP más lento.
+- **Kotlin/Spring o .NET con Marten:** muy buen soporte de Event Sourcing (Marten en particular), pero más ceremonia para un MVP limitado en tiempo.
+- **Python/FastAPI:** el mejor ecosistema de IA, pero un encaje más débil entre el contrato y los tipos. Queda para el Worker de IA (sección 4.1).
+
+**Consecuencias.**
+- **Los mismos tipos del contrato sirven en el servidor y en una interfaz web de demo.**
+- **Event loop de un solo hilo.** No es un problema porque los bytes no pasan por la API (ADR-004).

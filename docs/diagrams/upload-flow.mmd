@@ -1,0 +1,31 @@
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant G as Gateway
+  participant CMD as command-api
+  participant ES as Event Store
+  participant S3 as Object Storage
+  participant W as worker
+  participant N as NATS JetStream
+  participant RM as Read Models
+  participant Q as query-api
+
+  C->>G: POST /todos/{id}/attachments (fileName, contentType, size)
+  G->>CMD: RequestAttachmentUpload
+  CMD->>ES: append AttachmentUploadRequested (expected version)
+  CMD-->>C: 202 {attachmentId, PENDING, upload.url, expiresAt}
+  Note over C,Q: The API is already free: nothing waits for the bytes
+  C->>S3: PUT bytes (Presigned URL, signed size)
+  S3->>W: object created (webhook to Storage Events Ingress)
+  W->>N: persist storage event, then ack the webhook
+  N->>W: Upload Worker consumes
+  W->>ES: ConfirmAttachmentUpload → AttachmentUploaded
+  ES->>W: Event Publisher (subscription)
+  W->>N: attachment.uploaded.v1 (CloudEvent)
+  N->>W: Projector consumes
+  W->>RM: attachment = AVAILABLE (+ checkpoint, same transaction)
+  loop polling with Retry-After / If-None-Match
+    C->>Q: GET /todos/{id}/attachments/{attachmentId}
+    Q->>RM: read
+  end
+  Q-->>C: 200 AVAILABLE + short-lived download URL

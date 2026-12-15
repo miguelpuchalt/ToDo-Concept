@@ -1,0 +1,61 @@
+flowchart LR
+  client(["Client<br/>Web UI / API consumer"])
+  ext(["External systems"])
+  idp["Identity Provider<br/>Keycloak · OIDC"]
+  gw["API Gateway<br/>Traefik · JWT"]
+
+  subgraph WRITE["command-api"]
+    cmd["Command handlers<br/>Todo Aggregate"]
+  end
+
+  subgraph READ["query-api"]
+    qry["Query handlers"]
+    sse["SSE endpoint"]:::new
+  end
+
+  subgraph ASYNC["workers · scaled by KEDA"]
+    pub["Event Publisher"]
+    ingress["Storage Events Ingress"]
+    upl["Upload Worker"]
+    proj["Projectors"]
+    swp["Expiry Sweeper"]
+    cln["Cleanup Worker"]
+    scan["Antivirus Scanner<br/>ClamAV"]:::new
+    ai["AI Enrichment<br/>OCR + LLM"]:::new
+    hook["Webhook Dispatcher"]:::new
+  end
+
+  es[("Event Store<br/>PostgreSQL")]
+  rm[("Read Models<br/>PostgreSQL")]
+  search[("Search<br/>OpenSearch / pgvector")]:::new
+  nats{{"Message Broker<br/>NATS JetStream"}}
+  dlq{{"Dead Letter Queue"}}
+  s3[("Object Storage<br/>S3 API · multipart")]
+
+  client -->|"OIDC login"| idp
+  client -->|"Commands / Queries + JWT"| gw
+  gw -->|"POST · PATCH · DELETE"| cmd
+  gw -->|"GET"| qry
+  gw -->|"text/event-stream"| sse
+  cmd --> es
+  client ==>|"PUT parts · Presigned URLs"| s3
+  s3 -->|"object created"| ingress
+  ingress --> nats
+  es --> pub --> nats
+  nats --> upl --> es
+  nats --> scan
+  scan -->|"scan result"| es
+  nats --> ai
+  ai -->|"attachment.enriched.v1"| nats
+  nats --> proj
+  proj --> rm
+  proj --> search
+  qry --> rm
+  qry --> search
+  nats --> sse
+  nats --> hook --> ext
+  swp --> es
+  nats --> cln --> s3
+  nats -.-> dlq
+
+  classDef new stroke-dasharray: 5 3,stroke-width:2px
