@@ -12,7 +12,7 @@
   --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:20px}
+html{scroll-padding-top:20px}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;line-height:1.5}
 code{font-family:var(--mono);font-size:.9em;background:#eef1f7;padding:1px 5px;border-radius:5px}
 .layout{display:grid;grid-template-columns:250px 1fr;max-width:1320px;margin:0 auto}
@@ -285,6 +285,15 @@ document.getElementById('expand').onclick = e => {
   e.target.textContent = expanded ? 'Collapse all deep dives' : 'Expand all deep dives';
   list.querySelectorAll('details').forEach(d => d.open = expanded);
 };
+// In-page links scroll here instead of navigating: hosts like htmlpreview inject a <base>
+// pointing to another origin, so a plain href="#id" would leave the page.
+document.querySelectorAll('a[href^="#"]').forEach(a => a.addEventListener('click', e => {
+  const t = document.getElementById(a.getAttribute('href').slice(1));
+  if (!t) return;
+  e.preventDefault();
+  t.scrollIntoView({ behavior: 'instant', block: 'start' });
+  try { history.replaceState(null, '', location.href.split('#')[0] + a.getAttribute('href')); } catch (_) {}
+}));
 </script>
 </body>
 </html>

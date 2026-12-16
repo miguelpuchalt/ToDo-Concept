@@ -4490,7 +4490,9 @@ function go(i){
   slides[cur].classList.remove('active');
   cur = i; slides[cur].classList.add('active');
   slideStartedAt = Date.now();
-  history.replaceState(null, '', '#'+(cur+1));
+  // Build the URL from location (not a bare '#n'): hosts like htmlpreview inject a <base>
+  // pointing to another origin, and a relative hash would resolve cross-origin and throw.
+  try { history.replaceState(null, '', location.href.split('#')[0] + '#' + (cur+1)); } catch (_) {}
   setStep(0);
   update();
 }
