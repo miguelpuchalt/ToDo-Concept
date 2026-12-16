@@ -323,18 +323,15 @@ body.show-help #help{display:block}
 </section>
 
 <!-- 6 -->
-<section class="slide arch" data-title="Architecture" data-time="3:30">
+<section class="slide" data-title="Architecture" data-time="3:30">
   <div class="row" style="margin-bottom:6px">
     <div>
       <div class="kicker">Architecture</div>
       <h2 style="margin:0">Two independent sides, joined by Events</h2>
     </div>
-    <div class="spacer"></div>
-    <div class="toggle"><button class="on" data-view="mvp">MVP</button><button data-view="evo">Evolution</button></div>
   </div>
   <p class="clickhint" style="margin:4px 0 10px">One codebase, three roles: <code>command-api</code>, <code>query-api</code>, <code>workers</code>. Thick arrow: file bytes. Dotted: cleanup.</p>
-  <div class="diagram view-mvp" data-diagram="architecture-mvp" style="flex:1"></div>
-  <div class="diagram view-evo" data-diagram="architecture-evolution" style="flex:1"></div>
+  <div class="diagram" data-diagram="architecture-mvp" style="flex:1"></div>
   <aside class="notes">
     <p>Here's the whole thing.</p>
     <p>On the left, the write side. The command API holds the business rules, in a ToDo aggregate. It appends Events to the Event Store. That's PostgreSQL.</p>
