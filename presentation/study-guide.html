@@ -47,6 +47,13 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--ca
 .t th{background:#eef1f7;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 .t tr:last-child td{border-bottom:none}
 .t td.adr{white-space:nowrap;color:var(--accent);font-weight:700;font-size:13px}
+.t.cs{table-layout:fixed}
+.t.cs th:nth-child(1){width:17%}.t.cs th:nth-child(2){width:41%}.t.cs th:nth-child(4){width:56px}
+.t.cs td{font-size:15px}
+.cs-tech{color:var(--accent)}
+.cs-why{color:var(--muted)}
+.cs-sep{color:var(--muted);margin:0 2px}
+.cs-item{white-space:nowrap}
 /* Q&A */
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px;position:sticky;top:0;background:var(--bg);padding:10px 0;z-index:5}
 .toolbar input{flex:1;min-width:220px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-family:inherit}
@@ -81,12 +88,13 @@ body.quiz .qa .answer:not(.revealed)::after{content:"click to reveal"}
   <div class="sub">ToDo Concept · CQRS + EDA</div>
   <a href="#pitch"><span class="n">1</span>Elevator pitch</a>
   <a href="#pillars"><span class="n">2</span>Five pillars</a>
-  <a href="#qa"><span class="n">3</span>Q&amp;A (25)</a>
-  <a href="#stack"><span class="n">4</span>Tech stack</a>
-  <a href="#failures"><span class="n">5</span>Failure modes</a>
-  <a href="#decisions"><span class="n">6</span>19 decisions</a>
-  <a href="#scope"><span class="n">7</span>Requirements &amp; assumptions</a>
-  <a href="#evolution"><span class="n">8</span>Evolution triggers</a>
+  <a href="#cheatsheet"><span class="n">3</span>Stack cheat sheet</a>
+  <a href="#qa"><span class="n">4</span>Q&amp;A (25)</a>
+  <a href="#stack"><span class="n">5</span>Tech stack (detail)</a>
+  <a href="#failures"><span class="n">6</span>Failure modes</a>
+  <a href="#decisions"><span class="n">7</span>19 decisions</a>
+  <a href="#scope"><span class="n">8</span>Requirements &amp; assumptions</a>
+  <a href="#evolution"><span class="n">9</span>Evolution triggers</a>
   <div class="tip"><b>How to answer:</b><br>1. Direct answer (15–20 s)<br>2. Stop, let them dig<br>3. Close with the trade-off<br>4. Name the ADR<br><br><b>Don't know?</b> "I haven't validated that. My hypothesis is X, and I'd check it by Y."</div>
 </nav>
 <main>
@@ -141,6 +149,23 @@ body.quiz .qa .answer:not(.revealed)::after{content:"click to reveal"}
       </div>
     </div>
   </div>
+</section>
+
+<section class="block" id="cheatsheet">
+  <div class="kicker">At a glance</div>
+  <h2>Tech Stack Cheat Sheet</h2>
+  <p class="lead">Name the tech, give two or three keywords, then one word on each alternative.</p>
+  <table class="t cs">
+    <tr><th>Role</th><th>Chosen tech (why)</th><th>Rejected (why)</th><th>ADR</th></tr>
+    <tr><td><b>Language &amp; API</b></td><td><b class="cs-tech">TypeScript + Fastify</b><span class="cs-why"> — shared contract types, fast, schema validation</span></td><td><span class="cs-item"><b>Express</b>: slower, no schemas</span> <span class="cs-sep">·</span> <span class="cs-item"><b>Kotlin / Spring</b>: more ceremony</span> <span class="cs-sep">·</span> <span class="cs-item"><b>Go</b>: more boilerplate</span></td><td class="adr">019</td></tr>
+    <tr><td><b>Event Store &amp; Read DB</b></td><td><b class="cs-tech">PostgreSQL</b><span class="cs-why"> — one database, open source, managed everywhere</span></td><td><span class="cs-item"><b>KurrentDB</b>: non-OSI license</span> <span class="cs-sep">·</span> <span class="cs-item"><b>MongoDB</b>: extra tech, no gain</span></td><td class="adr">014</td></tr>
+    <tr><td><b>Message Broker</b></td><td><b class="cs-tech">NATS JetStream</b><span class="cs-why"> — durable messaging, lightweight, K8s-native</span></td><td><span class="cs-item"><b>Kafka</b>: overkill, heavyweight</span> <span class="cs-sep">·</span> <span class="cs-item"><b>RabbitMQ</b>: weaker replay</span> <span class="cs-sep">·</span> <span class="cs-item"><b>Cloud queues</b>: lock-in</span></td><td class="adr">013</td></tr>
+    <tr><td><b>Object Storage</b></td><td><b class="cs-tech">S3 API · RustFS local</b><span class="cs-why"> — standard API, no lock-in</span></td><td><span class="cs-item"><b>MinIO CE</b>: archived, unpatched</span> <span class="cs-sep">·</span> <span class="cs-item"><b>DB BLOBs</b>: bloated database</span></td><td class="adr">015</td></tr>
+    <tr><td><b>API Gateway</b></td><td><b class="cs-tech">Traefik</b><span class="cs-why"> — dynamic config, K8s-native</span></td><td><span class="cs-item"><b>NGINX</b>: static config</span> <span class="cs-sep">·</span> <span class="cs-item"><b>Kong</b>: extra database</span> <span class="cs-sep">·</span> <span class="cs-item"><b>Envoy</b>: too complex</span></td><td class="adr">016</td></tr>
+    <tr><td><b>Deployment &amp; Scaling</b></td><td><b class="cs-tech">Docker Compose → Kubernetes + KEDA</b><span class="cs-why"> — same images, lag-based scaling</span></td><td><span class="cs-item"><b>Serverless</b>: long-running consumers</span> <span class="cs-sep">·</span> <span class="cs-item"><b>ECS</b>: AWS lock-in</span></td><td class="adr">018</td></tr>
+    <tr><td><b>Observability</b></td><td><b class="cs-tech">OpenTelemetry + Grafana LGTM</b><span class="cs-why"> — open standard, end-to-end traces</span></td><td><span class="cs-item"><b>Datadog</b>: cost, lock-in</span> <span class="cs-sep">·</span> <span class="cs-item"><b>ELK</b>: more moving parts</span></td><td class="adr">017</td></tr>
+    <tr><td><b>Auth (evolution)</b></td><td><b class="cs-tech">Keycloak + JWT</b><span class="cs-why"> — open source, OIDC standard</span></td><td><span class="cs-item"><b>Auth0</b>: SaaS lock-in</span> <span class="cs-sep">·</span> <span class="cs-item"><b>Custom auth</b>: security risk</span></td><td class="adr">002</td></tr>
+  </table>
 </section>
 
 <section class="block" id="qa">
