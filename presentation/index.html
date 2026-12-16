@@ -43,6 +43,14 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--ca
 .t th{background:#eef1f7;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 .t tr:last-child td{border-bottom:none}
 .t tr[data-panel]:hover td{background:var(--accent-soft)}
+.t.stack td{white-space:nowrap;font-size:17.5px;padding:13px 14px}
+.t.stack th{padding:11px 14px}
+.t.stack td.rej{white-space:normal;color:var(--muted)}
+.t.stack .rej span{white-space:nowrap}
+.t.stack .rej b{color:var(--ink);font-weight:600}
+.t.stack td.why{color:var(--teal);font-weight:600}
+.t.stack small{color:var(--muted);font-size:14px}
+.t.stack em.badge{font-style:normal;margin-left:2px}
 .method{display:inline-block;min-width:62px;font-family:var(--mono);font-size:12.5px;font-weight:700;padding:2px 6px;border-radius:6px;text-align:center;margin-right:8px}
 .m-get{background:var(--teal-soft);color:var(--teal)}.m-post{background:var(--accent-soft);color:var(--accent)}.m-patch{background:var(--amber-soft);color:var(--amber)}.m-del{background:var(--red-soft);color:var(--red)}
 .ep{display:flex;align-items:center;padding:7px 10px;border-radius:8px;font-size:15px;border:1px solid transparent}
@@ -442,16 +450,16 @@ body.show-help #help{display:block}
   <div class="kicker">Technology</div>
   <h2>Open source, cloud-native, replaceable behind standards</h2>
   <p class="lead">Each tool was chosen for a responsibility that already existed in the logical design.</p>
-  <table class="t">
-    <tr><th>Responsibility</th><th>Choice</th><th>Instead of</th></tr>
-    <tr data-panel="nats"><td>Message Broker</td><td><b>NATS JetStream</b></td><td>Kafka · RabbitMQ · cloud queues</td></tr>
-    <tr data-panel="es"><td>Event Store</td><td><b>PostgreSQL</b> (append-only)</td><td>KurrentDB <span class="badge amber">non-OSI license</span></td></tr>
-    <tr data-panel="rm"><td>Read Models</td><td><b>PostgreSQL</b> (separate DB)</td><td>MongoDB · Redis</td></tr>
-    <tr data-panel="s3"><td>Object Storage</td><td><b>S3 API</b>: RustFS local · S3 / Ceph prod</td><td>MinIO CE <span class="badge red">archived 2026</span></td></tr>
-    <tr data-panel="gw"><td>API Gateway</td><td><b>Traefik</b></td><td>NGINX · Envoy Gateway · Kong</td></tr>
-    <tr data-panel="obs"><td>Observability</td><td><b>OpenTelemetry + Grafana</b> (Loki, Tempo, Prometheus)</td><td>Jaeger + ELK · Datadog</td></tr>
-    <tr data-panel="deploy"><td>Deployment</td><td><b>Docker Compose → Kubernetes</b> + Helm + KEDA</td><td>K8s from day one · serverless</td></tr>
-    <tr data-panel="lang"><td>Language</td><td><b>TypeScript + Fastify</b></td><td>Go · Kotlin · .NET + Marten · Python</td></tr>
+  <table class="t stack">
+    <tr><th>Responsibility</th><th>Choice</th><th>Why</th><th>Rejected</th></tr>
+    <tr data-panel="nats"><td>Message Broker</td><td><b>NATS JetStream</b></td><td class="why">lightweight, durable</td><td class="rej"><span><b>Kafka</b> heavyweight</span> · <span><b>RabbitMQ</b> weaker replay</span> · <span><b>Cloud queues</b> lock-in</span></td></tr>
+    <tr data-panel="es"><td>Event Store</td><td><b>PostgreSQL</b> <small>append-only</small></td><td class="why">open source, one database</td><td class="rej"><span><b>KurrentDB</b> <em class="badge amber">non-OSI license</em></span></td></tr>
+    <tr data-panel="rm"><td>Read Models</td><td><b>PostgreSQL</b> <small>separate DB</small></td><td class="why">plain SQL, same tech</td><td class="rej"><span><b>MongoDB</b> no gain</span> · <span><b>Redis</b> extra tech</span></td></tr>
+    <tr data-panel="s3"><td>Object Storage</td><td><b>S3 API</b> <small>RustFS local · S3 / Ceph prod</small></td><td class="why">standard API, no lock-in</td><td class="rej"><span><b>MinIO CE</b> <em class="badge red">archived 2026</em></span></td></tr>
+    <tr data-panel="gw"><td>API Gateway</td><td><b>Traefik</b></td><td class="why">dynamic config, K8s-native</td><td class="rej"><span><b>NGINX</b> static config</span> · <span><b>Envoy</b> too complex</span> · <span><b>Kong</b> extra database</span></td></tr>
+    <tr data-panel="obs"><td>Observability</td><td><b>OpenTelemetry + Grafana</b></td><td class="why">open standard, end-to-end traces</td><td class="rej"><span><b>Jaeger + ELK</b> more pieces</span> · <span><b>Datadog</b> cost, lock-in</span></td></tr>
+    <tr data-panel="deploy"><td>Deployment</td><td><b>Compose → Kubernetes + KEDA</b></td><td class="why">same images, lag-based scaling</td><td class="rej"><span><b>Serverless</b> long-running consumers</span> · <span><b>K8s day one</b> friction</span></td></tr>
+    <tr data-panel="lang"><td>Language</td><td><b>TypeScript + Fastify</b></td><td class="why">shared types, fast</td><td class="rej"><span><b>Go</b> boilerplate</span> · <span><b>Kotlin / .NET</b> ceremony</span> · <span><b>Python</b> weaker typing</span></td></tr>
   </table>
   <aside class="notes">
     <p>Only now, the technology. Each tool fills a box that already existed in the design.</p>
