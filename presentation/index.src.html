@@ -100,7 +100,8 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--ca
 #bar{position:fixed;left:0;right:0;bottom:0;height:4px;background:rgba(15,23,42,.08);z-index:10}
 #bar div{height:100%;background:var(--accent);transition:width .25s}
 #count{position:fixed;right:14px;bottom:10px;font-size:12px;color:#64748b;z-index:10;font-variant-numeric:tabular-nums}
-#help{position:fixed;left:14px;bottom:10px;font-size:12px;color:#64748b;z-index:10}
+#help{position:fixed;left:14px;bottom:10px;font-size:12px;color:#64748b;z-index:10;display:none}
+body.show-help #help{display:block}
 .notes{display:none}
 .q-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .q-grid .card{padding:10px 12px}
@@ -121,7 +122,7 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--ca
     <div class="card"><h3><span class="pill-num">2</span>Every file is accounted for</h3><p>The system knows if a file arrived, where it is stored and which ToDo owns it.</p></div>
     <div class="card"><h3><span class="pill-num">3</span>Grows by adding consumers</h3><p>New capabilities subscribe to Events. The core stays untouched.</p></div>
   </div>
-  <div class="footer-note">30 min presentation · 15 min Q&amp;A · Press <b>S</b> for notes, <b>P</b> for presenter view</div>
+  <div class="footer-note">Technical assessment · Software Developer AI Solutions</div>
   <aside class="notes">
     <p>Hi everyone, and thanks for having me.</p>
     <p>Today I'll walk you through my design for a ToDo system. It's built on CQRS and event-driven architecture, and it's API-first.</p>
@@ -173,7 +174,6 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--ca
       </div>
     </div>
   </div>
-  <p class="clickhint" style="margin-top:12px">Click any chip for the <b>why</b> and the trade-off.</p>
   <aside class="notes">
     <p>Let's start with the problem.</p>
     <p>The brief gives five requirements. Create, retrieve, delete. Attach any file. API-first. Uploads must not block. And the system must know where each file is.</p>
@@ -332,7 +332,7 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--ca
     <div class="spacer"></div>
     <div class="toggle"><button class="on" data-view="mvp">MVP</button><button data-view="evo">Evolution</button></div>
   </div>
-  <p class="clickhint" style="margin:4px 0 10px">One codebase, three roles: <code>command-api</code>, <code>query-api</code>, <code>workers</code>. Thick arrow = file bytes, dotted = cleanup. <b>Click any box</b> for technology, alternatives, how it works and failure modes.</p>
+  <p class="clickhint" style="margin:4px 0 10px">One codebase, three roles: <code>command-api</code>, <code>query-api</code>, <code>workers</code>. Thick arrow: file bytes. Dotted: cleanup.</p>
   <div class="diagram view-mvp" data-diagram="architecture-mvp" style="flex:1"></div>
   <div class="diagram view-evo" data-diagram="architecture-evolution" style="flex:1"></div>
   <aside class="notes">
@@ -348,7 +348,7 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--ca
 
 <!-- 7 -->
 <section class="slide" data-title="Upload flow" data-time="3:00" data-steps="5">
-  <div class="kicker">Upload flow · press → to step through</div>
+  <div class="kicker">Upload flow</div>
   <div class="row" style="margin-bottom:10px">
     <h2 style="margin:0">After step 1, the user is already free</h2>
     <div class="spacer"></div>
@@ -444,7 +444,7 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--ca
 <section class="slide" data-title="Tech stack" data-time="2:30">
   <div class="kicker">Technology</div>
   <h2>Open source, cloud-native, replaceable behind standards</h2>
-  <p class="lead">Each tool was chosen for a responsibility that already existed in the logical design. Click a row for the full comparison.</p>
+  <p class="lead">Each tool was chosen for a responsibility that already existed in the logical design.</p>
   <table class="t">
     <tr><th>Responsibility</th><th>Choice</th><th>Instead of</th></tr>
     <tr data-panel="nats"><td>Message Broker</td><td><b>NATS JetStream</b></td><td>Kafka · RabbitMQ · cloud queues</td></tr>
@@ -513,7 +513,7 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--ca
     <div class="spacer"></div>
     <div class="toggle"><button data-view="mvp">MVP</button><button class="on" data-view="evo">Evolution</button></div>
   </div>
-  <p class="clickhint" style="margin:4px 0 10px">Dashed boxes are new. Driven by <b>triggers</b>, not by a calendar. <b>Click</b> them for details.</p>
+  <p class="clickhint" style="margin:4px 0 10px">Dashed boxes are new. Driven by <b>triggers</b>, not by a calendar.</p>
   <div class="diagram view-mvp" data-diagram="architecture-mvp" style="flex:1"></div>
   <div class="diagram view-evo" data-diagram="architecture-evolution" style="flex:1"></div>
   <aside class="notes">
@@ -637,7 +637,7 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;background:var(--ca
 <div id="notes"><div class="nt" id="nt"></div><div id="nb"></div></div>
 <div id="bar"><div></div></div>
 <div id="count"></div>
-<div id="help">← → navigate · S notes · P presenter · M MVP/Evolution · F fullscreen</div>
+<div id="help">← → navigate · S notes · P presenter · M MVP/Evolution · F fullscreen · H hide this</div>
 
 <!--build:mermaid-->
 
@@ -996,6 +996,7 @@ function handleKey(e){
   else if (k === 'Home') go(0);
   else if (k === 'End') go(slides.length-1);
   else if (k === 's' || k === 'S') toggleNotes();
+  else if (k === 'h' || k === 'H' || k === '?') document.body.classList.toggle('show-help');
   else if (k === 'p' || k === 'P') openPresenter();
   else if (k === 'r' || k === 'R') { startedAt = Date.now(); slideStartedAt = Date.now(); tick(); }
   else if (k === 'f' || k === 'F') { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{}); else document.exitFullscreen(); }
